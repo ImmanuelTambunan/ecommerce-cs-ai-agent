@@ -1,15 +1,15 @@
 """
 rag_tool.py - Pembungkus pencarian SOP (RAG) untuk Milestone 4.
 Menghubungkan agen ReAct dengan fungsi `search` dari `search_engine.py` (Milestone 3),
-menerapkan batas kemiripan minimal (threshold 0.40), dan menyertakan metadata sitasi.
+menerapkan batas kemiripan minimal (threshold 0.35 sesuai kalibrasi T03), dan menyertakan metadata sitasi.
 """
 
 from typing import Any
 
 from . import search_engine
 
-# Batas skor kemiripan minimum sesuai kesepakatan proyek
-SIMILARITY_THRESHOLD = 0.40
+# Batas skor kemiripan minimum sesuai kalibrasi benchmark Hybrid Search Milestone 3
+SIMILARITY_THRESHOLD = 0.35
 
 
 def _normalisasi_item(raw_item: Any, index: int) -> dict[str, Any]:
@@ -33,6 +33,8 @@ def _normalisasi_item(raw_item: Any, index: int) -> dict[str, Any]:
             or metadata.get("filename")
             or "dokumen_sop_tidak_diketahui"
         )
+        judul = metadata.get("judul", "")
+        kategori = metadata.get("kategori", "")
         chunk_idx = raw_item.get(
             "chunk_index",
             raw_item.get("chunk_id", metadata.get("chunk_index", index)),
@@ -42,7 +44,6 @@ def _normalisasi_item(raw_item: Any, index: int) -> dict[str, Any]:
             if raw_item.get("score") is not None
             else raw_item.get("similarity")
         )
-        # Jika hasil mengembalikan jarak (distance), konversi ke skor kemiripan bila perlu
         if skor_raw is None and raw_item.get("distance") is not None:
             jarak = float(raw_item["distance"])
             skor = max(0.0, 1.0 - jarak) if jarak <= 1.0 else max(0.0, 1.0 / (1.0 + jarak))
@@ -64,6 +65,8 @@ def _normalisasi_item(raw_item: Any, index: int) -> dict[str, Any]:
             or metadata.get("source")
             or "dokumen_sop_tidak_diketahui"
         )
+        judul = metadata.get("judul", "")
+        kategori = metadata.get("kategori", "")
         chunk_idx = getattr(
             raw_item,
             "chunk_index",
@@ -80,12 +83,17 @@ def _normalisasi_item(raw_item: Any, index: int) -> dict[str, Any]:
         else:
             skor = float(skor_raw or 0.0)
 
-    return {
+    hasil: dict[str, Any] = {
         "source_file": str(sumber),
         "chunk_index": chunk_idx,
         "score": round(skor, 4),
         "content": str(teks).strip(),
     }
+    if judul:
+        hasil["judul"] = str(judul)
+    if kategori:
+        hasil["kategori"] = str(kategori)
+    return hasil
 
 
 def _ekstrak_list_hasil(raw_output: Any) -> list[Any]:
@@ -109,9 +117,9 @@ def cari_sop(
 ) -> dict[str, Any]:
     """
     Mencari potongan SOP relevan menggunakan `search_engine.search`,
-    menyaring berdasarkan `threshold` (default 0.40), dan mengembalikan sitasi.
+    menyaring berdasarkan `threshold` (default 0.35), dan mengembalikan sitasi.
     """
-    query_bersih = query.strip()
+    query_bersih = query.strip() if isinstance(query, str) else ""
     if not query_bersih:
         return {
             "ditemukan": False,
@@ -121,12 +129,15 @@ def cari_sop(
         }
 
     try:
-        # Memanggil fungsi `search` dari `search_engine.py` dengan fallback argumen jika diperlukan
         try:
-            raw_output = search_engine.search(query_bersih, top_k=top_k)
+            raw_output = search_engine.search(
+                query_bersih,
+                top_k=top_k,
+                similarity_threshold=threshold,
+            )
         except TypeError:
             try:
-                raw_output = search_engine.search(query_bersih, k=top_k)
+                raw_output = search_engine.search(query_bersih, top_k=top_k)
             except TypeError:
                 raw_output = search_engine.search(query_bersih)
     except Exception as exc:
@@ -157,7 +168,7 @@ def cari_sop(
             "alasan": (
                 f"Tidak ada potongan SOP dengan skor >= {threshold:.2f} "
                 f"(skor tertinggi: {skor_tertinggi:.4f}). Pertanyaan kemungkinan di luar "
-                "domain SOP toko BeliCepat."
+                "domain SOP toko SekolahMart."
             ),
             "hasil": [],
         }

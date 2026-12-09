@@ -1,5 +1,5 @@
 """
-init_db.py - Membuat database SQLite simulasi untuk toko BeliCepat.
+init_db.py - Membuat database SQLite simulasi untuk toko SekolahMart (EduDesk AI).
 Berisi tabel pesanan, stok produk, dan pengajuan retur untuk Milestone 4.
 Jalankan sekali: uv run src/ecommerce_cs_ai_agent/init_db.py
 """
@@ -9,14 +9,14 @@ from pathlib import Path
 
 # Menentukan lokasi penyimpanan database di folder data/
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = REPO_ROOT / "data" / "belicepat.db"
+DB_PATH = REPO_ROOT / "data" / "sekolahmart.db"
 
 
-def init_database() -> None:
-    """Menginisialisasi skema tabel dan mengisi data simulasi BeliCepat."""
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+def init_database(db_path: Path = DB_PATH) -> None:
+    """Menginisialisasi skema tabel dan mengisi data simulasi SekolahMart."""
+    db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
 
     # 1. Tabel pesanan pelanggan
@@ -55,9 +55,9 @@ def init_database() -> None:
 
     # Data simulasi pesanan (INSERT OR REPLACE agar aman dijalankan ulang)
     data_pesanan = [
-        ("BC-1001", "Budi Santoso", "Kemeja Seragam SD Putih", "M", "Dalam Pengiriman", None),
-        ("BC-1002", "Siti Aminah", "Celana Seragam SMP Biru", "L", "Selesai", "2026-12-07"),
-        ("BC-1003", "Andi Pratama", "Tas Ransel Sekolah Hitam", "All Size", "Selesai", "2026-11-15"),
+        ("SM-1001", "Budi Santoso", "Kemeja Seragam SD Putih", "M", "Dalam Pengiriman", None),
+        ("SM-1002", "Siti Aminah", "Celana Seragam SMP Biru", "L", "Selesai", "2026-12-07"),
+        ("SM-1003", "Andi Pratama", "Tas Ransel Sekolah Hitam", "All Size", "Selesai", "2026-11-15"),
     ]
     cursor.executemany(
         "INSERT OR REPLACE INTO pesanan VALUES (?, ?, ?, ?, ?, ?)",
@@ -77,7 +77,7 @@ def init_database() -> None:
 
     conn.commit()
     conn.close()
-    print(f"[OK] Database simulasi berhasil dibuat di: {DB_PATH}")
+    print(f"[OK] Database simulasi SekolahMart berhasil dibuat di: {db_path}")
 
 
 if __name__ == "__main__":

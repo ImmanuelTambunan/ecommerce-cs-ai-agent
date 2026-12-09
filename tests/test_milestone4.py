@@ -1,23 +1,31 @@
-"""test_milestone4.py - Pengujian unit untuk mcp_server.py dan rag_tool.py pada Milestone 4."""
+"""test_milestone4.py - Pengujian unit Milestone 4 (FastMCP, RAG Tool, dan ReAct Agent)."""
 
-from src.ecommerce_cs_ai_agent.mcp_server import (
+import asyncio
+from types import SimpleNamespace
+
+from fastmcp import Client as FastMCPClient
+from google.genai import types
+
+from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
+from ecommerce_cs_ai_agent.mcp_server import (
     buat_pengajuan_retur,
     cek_status_pesanan,
     cek_stok,
+    mcp as store_mcp_server,
 )
-from src.ecommerce_cs_ai_agent.rag_tool import cari_sop
+from ecommerce_cs_ai_agent.rag_tool import SIMILARITY_THRESHOLD, cari_sop
 
 
 def test_cek_status_pesanan_valid():
-    hasil = cek_status_pesanan("BC-1002")
+    hasil = cek_status_pesanan("SM-1002")
     assert hasil["sukses"] is True
-    assert hasil["data"]["id_pesanan"] == "BC-1002"
+    assert hasil["data"]["id_pesanan"] == "SM-1002"
 
 
 def test_cek_status_pesanan_format_salah():
     hasil = cek_status_pesanan("SALAH-99")
     assert hasil["sukses"] is False
-    assert "error" in hasil
+    assert "SM-XXXX" in hasil["error"]
 
 
 def test_cek_stok_produk_tersedia():
@@ -28,21 +36,124 @@ def test_cek_stok_produk_tersedia():
 
 
 def test_buat_pengajuan_retur_valid():
-    hasil = buat_pengajuan_retur("BC-1002", "Salah ukuran seragam", "XL")
+    hasil = buat_pengajuan_retur("SM-1002", "Salah ukuran seragam", "XL")
     assert hasil["sukses"] is True
     assert str(hasil["id_tiket"]).startswith("RET-")
 
 
 def test_buat_pengajuan_retur_pesanan_tidak_ditemukan():
-    hasil = buat_pengajuan_retur("BC-9999", "Salah ukuran", "XL")
+    hasil = buat_pengajuan_retur("SM-9999", "Salah ukuran", "XL")
     assert hasil["sukses"] is False
 
 
-def test_cari_sop_relevan_dan_out_of_domain():
+def test_cari_sop_relevan_sinonim_dan_out_of_domain():
+    assert SIMILARITY_THRESHOLD == 0.35
+
     sop_ada = cari_sop("syarat tukar ukuran seragam retur berapa hari")
     assert sop_ada["ditemukan"] is True
     assert len(sop_ada["hasil"]) >= 1
     assert "source_file" in sop_ada["hasil"][0]
 
+    sop_grosir = cari_sop("Mau beli pulpen 500 buah buat dijual lagi")
+    assert sop_grosir["ditemukan"] is True
+    assert sop_grosir["hasil"][0]["source_file"] == "kebijakan_grosir.txt"
+
     sop_luar = cari_sop("resep nasi goreng dan ramalan cuaca besok")
     assert sop_luar["ditemukan"] is False
+
+
+def test_interoperabilitas_protokol_fastmcp_client():
+    async def _cek_mcp():
+        async with FastMCPClient(store_mcp_server) as client:
+            tools = await client.list_tools()
+            names = {t.name for t in tools}
+            assert {"cek_status_pesanan", "cek_stok", "buat_pengajuan_retur"} <= names
+
+            res = await client.call_tool("cek_status_pesanan", {"id_pesanan": "SM-1002"})
+            assert res.is_error is False
+            assert res.structured_content["sukses"] is True
+            assert res.structured_content["data"]["id_pesanan"] == "SM-1002"
+
+    asyncio.run(_cek_mcp())
+
+
+class _DummyModels:
+    def __init__(self, responses):
+        self._responses = list(responses)
+        self.configs = []
+
+    def generate_content(self, model, contents, config):
+        self.configs.append((model, config))
+        return self._responses.pop(0)
+
+
+class _DummyGenAIClient:
+    def __init__(self, responses):
+        self.models = _DummyModels(responses)
+
+
+def _resp_tool_call(name: str, args: dict, thought_text: str = ""):
+    parts = []
+    if thought_text:
+        parts.append(SimpleNamespace(text=thought_text, thought=True, function_call=None))
+    parts.append(SimpleNamespace(text=None, function_call=SimpleNamespace(name=name, args=args)))
+    return SimpleNamespace(candidates=[SimpleNamespace(content=types.Content(role="model", parts=parts))])
+
+
+def _resp_text(text: str):
+    return SimpleNamespace(
+        candidates=[
+            SimpleNamespace(
+                content=types.Content(role="model", parts=[types.Part.from_text(text=text)])
+            )
+        ]
+    )
+
+
+def test_react_agent_multi_langkah_dan_self_correction(monkeypatch):
+    assert DEFAULT_MODEL == "gemini-3.5-flash"
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+
+    # Skenario:
+    # 1) Model panggil cek_status_pesanan dengan ID salah ("1002") -> gagal validasi MCP
+    # 2) Model melakukan self-correction ke "SM-1002" -> sukses lewat protokol MCP
+    # 3) Model memanggil cari_sop (RAG) -> dapat aturan tukar ukuran + sitasi
+    # 4) Model menyintesis Final Answer berdasar hasil observasi
+    dummy_client = _DummyGenAIClient(
+        [
+            _resp_tool_call("cek_status_pesanan", {"id_pesanan": "1002"}, "Cek status pesanan pelanggan."),
+            _resp_tool_call("cek_status_pesanan", {"id_pesanan": "SM-1002"}, "Format ID salah, perbaiki ke SM-1002."),
+            _resp_tool_call("cari_sop", {"query": "penukaran ukuran seragam"}, "Cari SOP tukar ukuran."),
+            _resp_text("Pesanan SM-1002 sudah Selesai dan memenuhi syarat retur 14 hari [Sumber: sop_tukar_ukuran.txt, chunk #0]."),
+        ]
+    )
+
+    agen = EduDeskAgent(client=dummy_client, verbose=False)
+    jawaban = agen.ask("Pesanan 1002 bisa tukar ukuran?")
+
+    assert "SM-1002" in jawaban
+    assert "sop_tukar_ukuran.txt" in jawaban
+    assert len(agen.last_trace) == 4
+    assert agen.last_trace[0]["observations"][0]["result"]["sukses"] is False
+    assert agen.last_trace[1]["observations"][0]["result"]["sukses"] is True
+    assert agen.last_trace[1]["actions"][0]["protocol"] == "MCP"
+    assert agen.last_trace[2]["actions"][0]["protocol"] == "RAG"
+    assert agen.last_trace[2]["observations"][0]["result"]["ditemukan"] is True
+
+    # Pastikan automatic_function_calling dimatikan dan model memakai gemini-3.5-flash
+    model_used, cfg = dummy_client.models.configs[0]
+    assert model_used == "gemini-3.5-flash"
+    assert cfg.automatic_function_calling.disable is True
+
+
+def test_react_agent_berhenti_aman_pada_batas_iterasi():
+    dummy_client = _DummyGenAIClient(
+        [
+            _resp_tool_call("cek_status_pesanan", {"id_pesanan": "SM-1002"}),
+            _resp_tool_call("cek_status_pesanan", {"id_pesanan": "SM-1002"}),
+        ]
+    )
+    agen = EduDeskAgent(client=dummy_client, max_iterations=2, verbose=False)
+    jawaban = agen.ask("Cek pesanan saya terus")
+    assert "lebih dari 2 langkah" in jawaban
+    assert len(agen.last_trace) == 2
