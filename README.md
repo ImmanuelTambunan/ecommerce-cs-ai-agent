@@ -1,41 +1,72 @@
-# ecommerce-cs-ai-agent
+# EduDesk AI — Customer Service Copilot untuk SekolahMart
 
-## Pengembangan Enterprise AI Copilot untuk Otomasi Customer Service Ritel Daring Perlengkapan Sekolah Berbasis Agentic AI dan Retrieval-Augmented Generation
+**Sistem Asisten Cerdas (*Enterprise AI Copilot*) untuk Otomasi Klasifikasi, Perutean, dan Penanganan Keluhan Pelanggan Ritel Daring Perlengkapan Sekolah Berbasis Agentic AI & Hybrid Retrieval-Augmented Generation (RAG)**
 
-Proyek mata kuliah Kecerdasan Buatan (10S3001), Program Studi Sarjana Sistem Informasi,
-Institut Teknologi Del, Semester Gasal 2026/2027.
+Proyek Terpadu Mata Kuliah **Kecerdasan Buatan (10S3001)**, Program Studi Sarjana Sistem Informasi, Institut Teknologi Del — Semester Gasal 2026/2027.
 
 ---
-
-## Deskripsi Singkat
-Sistem asisten cerdas (*AI Copilot*) yang dirancang untuk mengotomasi proses klasifikasi, perutean, dan penanganan pesan keluhan pelanggan pada platform ritel daring perlengkapan sekolah, dengan memanfaatkan pendekatan *agentic AI* dan *retrieval-augmented generation* (RAG).
 
 ## Anggota Tim (Kelompok 17)
-1. **Adithya Philip Jona Putra Silaban** — 12S24029
-2. **Mutiara Y.H. Sianturi** — 12S24045
-3. **Immanuel Alexander Tambunan** — 12S24034
 
-## Status Proyek
-- [x] **Milestone 1** — Problem Framing, Spesifikasi PEAS, & Baseline Search (UCS)
-- [x] **Milestone 2** — CSP Solver untuk Perutean Pesan Pelanggan Otomatis
-- [x] **Milestone 3** — Pembangunan Basis Pengetahuan Korpus, Word-Aware Chunking, & Vector Semantic Search
+| Nama | NIM | Peran |
+|---|---|---|
+| **Adithya Philip Jona Putra Silaban** | 12S24029 | Knowledge Base, Hybrid Search, & Evaluasi Benchmark |
+| **Immanuel Alexander Tambunan** | 12S24034 | Inisialisasi Repo, Pemodelan CSP, & Pengujian Solver |
+| **Mutiara Y.H. Sianturi** | 12S24045 | Baseline Search, Word-Aware Chunking, & Eksperimen Parameter |
 
 ---
 
-## Fitur & Arsitektur Implementasi
+## Latar Belakang & Masalah yang Diselesaikan
 
-Proyek ini membangun AI Copilot untuk otomatisasi customer service pada platform ritel daring perlengkapan sekolah **BeliCepat** dengan fondasi kecerdasan buatan berjenjang:
+**SekolahMart** (`sekolahmart.co.id`) adalah platform ritel daring yang menjual perlengkapan sekolah lengkap (seragam SD–SMA, sepatu, tas, alat tulis, buku Kurikulum Merdeka, serta alat musik & seni) baik untuk pembelian satuan maupun grosir sekolah/institusi.
 
-1. **Uniform Cost Search (UCS)** (`search.py`):
-   Mencari jalur penanganan tiket dengan estimasi biaya waktu minimum dari status awal hingga tiket selesai ditangani.
-2. **Constraint Satisfaction Problem (CSP)** (`solver.py`):
-   Merutekan pesan keluhan pelanggan secara otomatis ke channel L1 (balasan otomatis RAG), L2 (eksekusi transaksi), atau L3 (keputusan kebijakan otomatis), menggunakan algoritma AC-3, *backtracking search*, dan heuristik MRV (*Minimum Remaining Values*).
-3. **Basis Pengetahuan Korpus & Vector Semantic Search** (`knowledge_base.py`, `search_engine.py`, `chunking.py`):
-   - **Enterprise Knowledge Corpus**: 14 dokumen teks SOP dan manual regulasi bisnis perlengkapan sekolah di `data/corpus/`.
-   - **Structured Word-Aware Chunking** (`chunking.py`): Memotong dokumen dengan ukuran optimal berbasis kata utuh (tanpa memotong kata di tengah) serta *overlap* 50 karakter agar konteks antarkalimat tidak terputus.
-   - **Dense Vector Embedding**: Model `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` yang menghasilkan representasi vektor padat 384 dimensi, mendukung bahasa Indonesia dan istilah *bilingual*.
-   - **Persistent Vector Store**: Menggunakan **ChromaDB** dengan penyimpanan persisten pada disk (`data/chroma_db/`) dan metrik jarak *Cosine Similarity*.
-   - **Semantic Retrieval & OOD Rejection**: Temu balik semantik dilengkapi mekanisme filtering dengan *threshold* (`0.45`) untuk secara presisi menolak kueri di luar domain bisnis (*Out-of-Domain*).
+Dalam operasional layanan pelanggannya, tim *customer service* menghadapi tiga kendala utama — terutama saat puncak musim masuk sekolah (*back-to-school*):
+
+1. **Antrean & Eskalasi Tidak Efisien**: Penanganan tiket manual membutuhkan waktu tunggu panjang dan jalur eskalasi antar-level (`Level_1` $\rightarrow$ `Level_2` $\rightarrow$ `Level_3`) yang belum teroptimasi dari sisi estimasi waktu penyelesaian.
+2. **Kesalahan Perutean Tiket (*Misrouting*)**: Keluhan dengan karakteristik berbeda (misalnya cacat produk, tukar ukuran seragam, lacak paket, atau skor keyakinan intent yang rendah) sering salah masuk ke kanal yang keliru atau melampaui kapasitas agen eksekutor.
+3. **Pencarian SOP Lambat & Tidak Tahan Variasi Bahasa**: Dokumen SOP tersebar di belasan aturan bisnis yang berbeda. Pencarian kata kunci biasa gagal saat pelanggan menggunakan bahasa percakapan/sinonim (*"baju kekecilan"*, *"beli 500 buah buat dijual lagi"*), singkatan chat/typo (*"brg sy rusak pas smpai"*), atau mengirim pertanyaan di luar topik toko (*Out-of-Domain*).
+
+**EduDesk AI** dibangun secara bertahap (Milestone 1–3) untuk menyelesaikan ketiga masalah tersebut sebelum tahap integrasi penuh dengan LLM pada milestone berikutnya.
+
+---
+
+## Status Pengembangan Proyek
+
+- [x] **Milestone 1 (T01)** — *Business Problem Framing*, Spesifikasi PEAS, & *Baseline Search* (UCS)
+- [x] **Milestone 2 (T02)** — *Constraint Satisfaction Problem (CSP) Solver* untuk Perutean Pesan Otomatis
+- [x] **Milestone 3 (T03)** — Korpus Pengetahuan Enterprise, *Word-Aware Contextual Chunking*, & *Hybrid Semantic Search* (ChromaDB + BM25)
+
+---
+
+## Arsitektur Sistem & Alur Kerja
+
+Diagram berikut menggambarkan bagaimana **EduDesk AI** memproses pesan keluhan pelanggan yang masuk ke **SekolahMart**:
+
+```mermaid
+flowchart TD
+    A["Pesan Pelanggan Masuk"] --> B["Milestone 1: Optimasi Jalur Penanganan (search.py - UCS)"]
+    A --> C["Milestone 2: Perutean Kanal Otomatis (solver.py - CSP MRV & Backtracking)"]
+
+    C -->|L1_RAG_AutoReply| D["Milestone 3: Pra-pemrosesan Kueri (query_processing.py)"]
+    C -->|L2_Transaction_Agent| E["Eksekusi Transaksi & Retur (Agen CS)"]
+    C -->|L3_Auto_Policy_Resolution| F["Resolusi Kebijakan Kompleks / Supervisor"]
+
+    D -->|"Normalisasi Slang, Typo, & Sinonim"| G["Hybrid Search Engine (search_engine.py)"]
+    G -->|"Dense Cosine (0.70) + BM25 (0.30) + Filter Kategori"| H[("ChromaDB Persisten (data/chroma_db)")]
+
+    H --> I{"Skor >= Threshold (0.35)?"}
+    I -->|Ya| J["Kembalikan Top-K SOP Relevan (Siap untuk LLM RAG)"]
+    I -->|Tidak| K["Tolak sebagai Out-of-Domain (OOD)"]
+```
+
+### Pemetaan Masalah ke Solusi & Modul
+
+| Masalah Operasional | Pendekatan Kecerdasan Buatan | Modul Kode |
+|---|---|---|
+| Estimasi rute eskalasi paling hemat waktu | **Uniform Cost Search (UCS)** menggunakan `heapq` min-heap | [`search.py`](src/ecommerce_cs_ai_agent/search.py) |
+| Penugasan kanal L1/L2/L3 dengan aturan bisnis & batas kapasitas | **CSP Solver** (*Node Consistency*, *Forward-Checking*, *Backtracking*, heuristik MRV) | [`solver.py`](src/ecommerce_cs_ai_agent/solver.py) |
+| Pemotongan dokumen SOP tanpa memutus kata + konteks dokumen | **Word-Aware Contextual Chunking** (500 karakter, overlap 50, header judul & kategori) | [`chunking.py`](src/ecommerce_cs_ai_agent/chunking.py), [`knowledge_base.py`](src/ecommerce_cs_ai_agent/knowledge_base.py) |
+| Kueri typo, singkatan chat, sinonim, & penolakan OOD | **Query Normalization + Hybrid Search** (Dense `MiniLM-L12` + BM25 + filter metadata) | [`query_processing.py`](src/ecommerce_cs_ai_agent/query_processing.py), [`search_engine.py`](src/ecommerce_cs_ai_agent/search_engine.py) |
 
 ---
 
@@ -44,7 +75,7 @@ Proyek ini membangun AI Copilot untuk otomatisasi customer service pada platform
 ```text
 ecommerce-cs-ai-agent/
 ├── data/
-│   ├── corpus/                     # 14 dokumen teks SOP & kebijakan bisnis
+│   ├── corpus/                         # 14 dokumen teks SOP & kebijakan bisnis SekolahMart
 │   │   ├── faq_umum.txt
 │   │   ├── kebijakan_garansi.txt
 │   │   ├── kebijakan_grosir.txt
@@ -59,26 +90,26 @@ ecommerce-cs-ai-agent/
 │   │   ├── sop_refund.txt
 │   │   ├── sop_retur_seni.txt
 │   │   └── sop_tukar_ukuran.txt
-│   └── chroma_db/                  # Database vektor persisten ChromaDB (di-generate otomatis)
+│   └── chroma_db/                      # Database vektor persisten ChromaDB (di-generate otomatis)
 ├── docs/
-│   ├── Grup17_Tugas01.pdf          # Laporan teknis Milestone 1
-│   ├── Grup17_Tugas02.pdf          # Laporan teknis Milestone 2
-│   └── Grup17_Tugas03.pdf          # Laporan teknis Milestone 3
+│   └── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1 (laporan T02 & T03 dikumpulkan di ECourse)
 ├── src/
 │   └── ecommerce_cs_ai_agent/
-│       ├── __init__.py
-│       ├── search.py               # Milestone 1: Modul UCS
-│       ├── solver.py               # Milestone 2: Solver CSP perutean tiket
-│       ├── chunking.py             # Milestone 3: Modul pemotong teks kata utuh (word-aware)
-│       ├── knowledge_base.py       # Milestone 3: Ingestion, word-aware chunking, & persistensi ChromaDB
-│       ├── search_engine.py        # Milestone 3: Temu balik semantik & OOD filter
-│       ├── eksperimen_chunk.py     # Milestone 3: Skrip uji coba variasi ukuran chunk
-│       ├── benchmark_lanjutan.py   # Milestone 3: Skrip tolok ukur evaluasi kueri & threshold
-│       └── laporan_db.py           # Milestone 3: Skrip rekapitulasi statistik database & metadata
+│       ├── __init__.py                 # Entrypoint paket EduDesk AI
+│       ├── search.py                   # Milestone 1: Uniform Cost Search (UCS)
+│       ├── solver.py                   # Milestone 2: CSP Message Routing Solver
+│       ├── chunking.py                 # Milestone 3: Pemotong teks kata utuh (word-aware)
+│       ├── query_processing.py         # Milestone 3: Normalisasi slang, typo, & ekspansi sinonim
+│       ├── knowledge_base.py           # Milestone 3: Ingestion, contextual chunking, & ChromaDB
+│       ├── search_engine.py            # Milestone 3: Hybrid Search (Cosine + BM25) & OOD filter
+│       ├── eksperimen_chunk.py         # Milestone 3: Eksperimen justifikasi ukuran chunk (300/500/800)
+│       ├── benchmark.py                # Milestone 3: Benchmark 5 kueri standar (relevan, sinonim, ambigu, OOD)
+│       ├── benchmark_lanjutan.py       # Milestone 3: Benchmark 14 kueri (typo, pendek, OOD dekat) & kalibrasi threshold
+│       └── laporan_db.py               # Milestone 3: Rekap statistik korpus, chunk, & metadata DB
 ├── tests/
-│   ├── test_chunking.py            # Unit test algoritma chunking (7 test cases)
-│   ├── test_knowledge_base.py      # Unit test basis pengetahuan & retrieval (7 test cases)
-│   └── test_solver.py              # Unit test CSP (5 test cases)
+│   ├── test_solver.py                  # 5 unit test CSP Solver
+│   ├── test_chunking.py                # 7 unit test algoritma word-aware chunking
+│   └── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
 ├── .gitignore
 ├── LICENSE
 ├── README.md
@@ -88,163 +119,67 @@ ecommerce-cs-ai-agent/
 
 ---
 
-## Panduan Instalasi & Persiapan Lingkungan
+## Panduan Instalasi
 
-Proyek ini menggunakan manajer paket modern **`uv`** dan mendukung Python versi $\ge$ 3.11.
+Proyek ini menggunakan Python **$\ge$ 3.11** dan manajer paket modern **`uv`**.
 
-### 1. Kloning Repositori
 ```bash
-git clone https://github.com/mutiarasianturi/ecommerce-cs-ai-agent.git
+git clone https://github.com/ImmanuelTambunan/ecommerce-cs-ai-agent.git
 cd ecommerce-cs-ai-agent
-```
-
-### 2. Sinkronisasi Lingkungan Virtual & Dependensi
-Jalankan perintah berikut untuk menginstal seluruh dependensi (termasuk `chromadb`, `sentence-transformers`, dan `pytest`):
-```bash
 uv sync
 ```
 
 ---
 
-## Panduan Pengompilasian & Eksekusi Modul
+## Cara Menjalankan & Contoh Input/Output
 
-### 1. Kompilasi & Pembangunan Basis Pengetahuan Vektor (Knowledge Base Ingestion)
-Perintah ini membaca ke-14 dokumen pada folder `data/corpus/`, mengekstraksi dense embedding dari setiap potongan teks, dan menyusun indeks basis data vektor ChromaDB secara persisten ke folder `data/chroma_db/`.
+### 1. Membangun Basis Pengetahuan Vektor (`knowledge_base.py`)
+Membaca 14 dokumen dari `data/corpus/`, memotongnya secara *word-aware* dengan header konteks (`[Judul | Kategori]`), mengekstraksi embedding `paraphrase-multilingual-MiniLM-L12-v2` (384 dimensi), dan menyimpannya secara persisten ke `data/chroma_db/`.
 
-**Perintah Kompilasi:**
 ```bash
 uv run src/ecommerce_cs_ai_agent/knowledge_base.py
 ```
 
-**Output yang Dihasilkan:**
+*Output:*
 ```text
-[OK] Vector store berhasil dibangun: 77 chunk dari 14 dokumen.
-     Disimpan di: C:\Dokumen\GitHub\github\ecommerce-cs-ai-agent\data\chroma_db
+[OK] Vector store berhasil dibangun: 75 chunk dari 14 dokumen.
+     Disimpan di: ...\data\chroma_db
 ```
 
 ---
 
-### 2. Pengujian Temu Balik Semantik (Semantic Search Engine)
+### 2. Pencarian Semantik & Hybrid Search (`search_engine.py`)
 
-Modul `search_engine.py` menerima kueri bebas dalam tanda kutip ganda dan mencari dokumen SOP yang paling relevan berdasarkan kemiripan makna kosinus (*Cosine Similarity*).
-
-#### Contoh Input 1: Kueri Bahasa Percakapan / Sinonim (In-Domain)
-Pelanggan menggunakan bahasa sehari-hari (*"kekecilan"*, *"bisa ditukar ukurannya"*), bukan judul formal SOP:
-
+#### Contoh A — Kueri Sinonim / Bahasa Percakapan (In-Domain)
 ```bash
 uv run src/ecommerce_cs_ai_agent/search_engine.py "baju seragam yang kemarin sampai kekecilan, bisa ditukar ukurannya?"
 ```
 
-**Output yang Dihasilkan:**
+*Output:*
 ```text
 [SEARCH] Query: "baju seragam yang kemarin sampai kekecilan, bisa ditukar ukurannya?"
 
-Ditemukan 4 hasil:
+Ditemukan 5 hasil (normalized: "baju seragam yang kemarin sampai kekecilan bisa ditukar ukurannya penukaran ukuran size exchange penukaran ukuran size exchange"):
 
-  1. [Score 0.5436] sop_tukar_ukuran
-     mesan 1 ukuran lebih besar agar
-  bisa digunakan lebih lama.
+  1. [Score 0.4959 | Dense 0.4776 | BM25 0.5384] sop_tukar_ukuran (Retur dan Refund)
+     bisa digunakan lebih lama. 6. CATATAN KHUSUS - Seragam dengan bordir nama/logo sekolah custom tetap dapat ditukar ukurannya...
 
-6. CATATAN KHUSUS
-- Seragam dengan bordir nama/logo sekolah custom tetap dapat ditukar u...
-
-  2. [Score 0.5285] faq_umum
-     kan riwayat pesanan.
-
-2. PERTANYAAN TENTANG PRODUK
-
-T: Apakah seragam bisa dipesan dengan logo/bordir sekolah?
-J: Ya! Kami menyediakan layanan bordir ...
-
-  3. [Score 0.4879] faq_umum
-     k seragam dan sepatu dilengkapi tabel ukuran (size chart)
-   dan panduan cara mengukur. Anda juga bisa menggunakan fitur "Virtual Fitting"
-   di aplik...
-
-  4. [Score 0.4843] sop_tukar_ukuran
-     acakan.
-
-4. BIAYA PENUKARAN
-- Penukaran ukuran pertama: GRATIS (ongkos kirim ditanggung BeliCepat).
-- Penukaran ukuran kedua dan seterusnya: ongkos ki...
+  2. [Score 0.4665 | Dense 0.5119 | BM25 0.3607] sop_tukar_ukuran (Retur dan Refund)
+     - Penukaran ukuran pertama: GRATIS (ongkos kirim ditanggung SekolahMart)...
 ```
 
----
-
-#### Contoh Input 2: Kueri Prosedural / Relevan Langsung (In-Domain)
-Pelanggan menanyakan prosedur pengembalian dana:
-
+#### Contoh B — Kueri dengan Singkatan Chat & Typo (In-Domain)
 ```bash
-uv run src/ecommerce_cs_ai_agent/search_engine.py "bagaimana cara mengajukan refund dana?"
+uv run src/ecommerce_cs_ai_agent/search_engine.py "brg sy rusak pas smpai, bs dikembalikan ga?"
 ```
+Sistem otomatis menormalisasi menjadi *"barang saya rusak saat sampai bisa dikembalikan tidak ..."* dan mengembalikan dokumen target (`sop_refund` / `kebijakan_garansi`) dengan skor di atas ambang batas (`0.35`).
 
-**Output yang Dihasilkan:**
-```text
-[SEARCH] Query: "bagaimana cara mengajukan refund dana?"
-
-Ditemukan 5 hasil:
-
-  1. [Score 0.6483] faq_umum
-     k detail.
-
-T: Siapa yang menanggung ongkir retur?
-J: Untuk retur akibat kesalahan kami (barang cacat, salah kirim), ongkir
-   ditanggung BeliCepat. Un...
-
-  2. [Score 0.6237] sop_refund
-     ARAT PENGAJUAN REFUND
-- Pelanggan dapat mengajukan refund maksimal 7 hari kalender setelah barang diterima.
-- Barang harus dalam kondisi belum digunak...
-
-  3. [Score 0.5992] kebijakan_garansi
-     eda), pelanggan berhak mendapat penggantian atau refund penuh.
-- Klaim harus diajukan maksimal 3 hari setelah barang diterima.
-...
-```
-
----
-
-#### Contoh Input 3: Kueri Ambigu Multi-Topik (In-Domain)
-Pelanggan menyampaikan keluhan gabungan antara barang cacat dan keterlambatan pengiriman:
-
-```bash
-uv run src/ecommerce_cs_ai_agent/search_engine.py "Pesanan saya bermasalah, barang cacat dan pengiriman terlambat, bagaimana solusinya?"
-```
-
-**Output yang Dihasilkan:**
-```text
-[SEARCH] Query: "Pesanan saya bermasalah, barang cacat dan pengiriman terlambat, bagaimana solusinya?"
-
-Ditemukan 3 hasil:
-
-  1. [Score 0.5849] panduan_lacak_pesanan
-     3 hari": hubungi CS untuk pengecekan ke pihak kurir.
-- "Paket terkirim tapi belum diterima": laporkan ke CS dalam 1x24 jam
-  untuk investigasi.
-...
-
-  2. [Score 0.5471] kebijakan_keluhan
-     1x24 jam.
-- SEDANG (Prioritas 3): keterlambatan pengiriman, ukuran tidak sesuai,
-  voucher bermasalah. SLA: 2x24 jam.
-- RENDAH (Prioritas 4): pertanyaan umum,...
-
-  3. [Score 0.5212] sla_layanan
-     SLA PENYELESAIAN MASALAH
-- Pertanyaan umum (info produk, cara order, status pesanan): 1x24 jam.
-- Keluhan pengiriman (keterlambatan, paket hilang): 2x24 ja...
-```
-
----
-
-#### Contoh Input 4: Kueri Luar Domain Kuliner (Out-of-Domain / DITOLAK)
-Pertanyaan di luar konteks toko ritel sekolah akan disaring oleh *OOD threshold filter* (`similarity < 0.45`):
-
+#### Contoh C — Kueri Luar Domain / Out-of-Domain (DITOLAK)
 ```bash
 uv run src/ecommerce_cs_ai_agent/search_engine.py "Bagaimana resep dan takaran membuat kue bolu pandan yang empuk?"
 ```
 
-**Output yang Dihasilkan:**
+*Output:*
 ```text
 [SEARCH] Query: "Bagaimana resep dan takaran membuat kue bolu pandan yang empuk?"
 
@@ -254,100 +189,80 @@ uv run src/ecommerce_cs_ai_agent/search_engine.py "Bagaimana resep dan takaran m
 
 ---
 
-#### Contoh Input 5: Kueri Luar Domain Flora / Tanaman (Out-of-Domain / DITOLAK)
+### 3. Eksperimen, Benchmark, & Statistik Database
 
-```bash
-uv run src/ecommerce_cs_ai_agent/search_engine.py "Bagaimana cara merawat tanaman hias monstera agar daunnya lebat dan subur?"
-```
+* **Benchmark 5 Kueri Utama** (relevan, sinonim, ambigu, 2 OOD):
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/benchmark.py
+  ```
+  *Ringkasan Output:*
+  ```text
+  ID           | Hybrid Score | Status         | Top Doc               | Evaluasi
+  --------------------------------------------------------------------------------
+  Q1_RELEVAN   | 0.7210       | DITERIMA       | sop_refund            | PASS
+  Q2_SINONIM   | 0.5034       | DITERIMA       | sop_tukar_ukuran      | PASS
+  Q3_AMBIGU    | 0.5575       | DITERIMA       | kebijakan_keluhan     | PASS
+  Q4_OOD_1     | 0.1499       | DITOLAK (OOD)  | kebijakan_garansi     | PASS
+  Q5_OOD_2     | 0.1151       | DITOLAK (OOD)  | sop_retur_seni        | PASS
+  ```
 
-**Output yang Dihasilkan:**
-```text
-[SEARCH] Query: "Bagaimana cara merawat tanaman hias monstera agar daunnya lebat dan subur?"
-
-[X] Tidak ada hasil relevan (semua di bawah similarity threshold).
-    Query ini kemungkinan out-of-domain (OOD).
-```
-
----
-
-### 3. Eksekusi Skrip Tolok Ukur (Benchmark Temu Balik Semantik)
-Menjalankan pengujian 5 variasi kueri uji bisnis sekaligus untuk mengevaluasi skor kemiripan kosinus dan presisi penolakan kueri luar domain:
-
-**Perintah Eksekusi:**
-```bash
-uv run src/ecommerce_cs_ai_agent/benchmark.py
-```
-
-**Tabel Hasil Evaluasi Benchmark:**
-```text
-================================================================================
-BENCHMARK TEMU BALIK SEMANTIK & OUT-OF-DOMAIN (OOD) FILTERING
-Model Embedding   : sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-Metrik Similarity : Cosine Similarity (1.0 - Cosine Distance)
-Ambang Batas (OOD): 0.45
-================================================================================
-
-================================================================================
-TABEL RINGKASAN BENCHMARK EVALUASI
-================================================================================
-ID           | Cosine Sim | Status         | Top Doc               | Evaluasi  
---------------------------------------------------------------------------------
-Q1_RELEVAN   | 0.6435     | DITERIMA       | kebijakan_keluhan     | PASS      
-Q2_SINONIM   | 0.5517     | DITERIMA       | sop_tukar_ukuran      | PASS      
-Q3_AMBIGU    | 0.5849     | DITERIMA       | panduan_lacak_pesanan | PASS      
-Q4_OOD_1     | 0.2735     | DITOLAK (OOD)  | sop_retur_seni        | PASS      
-Q5_OOD_2     | 0.1629     | DITOLAK (OOD)  | sop_retur_seni        | PASS      
-================================================================================
-```
+* **Benchmark Lanjutan 14 Kueri & Kalibrasi Threshold** (relevan, sinonim, ambigu, typo, kueri pendek 1 kata, OOD jauh & OOD dekat):
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/benchmark_lanjutan.py
+  ```
+* **Eksperimen Justifikasi Ukuran Chunk (300 / 500 / 800 karakter)**:
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/eksperimen_chunk.py
+  ```
+* **Rekap Statistik Korpus & Metadata ChromaDB**:
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/laporan_db.py
+  ```
 
 ---
 
-### 4. Eksekusi Baseline Milestone Sebelumnya
+### 4. Modul Milestone 1 & Milestone 2
 
-#### Menjalankan Baseline Uniform Cost Search (Milestone 1)
-```bash
-uv run src/ecommerce_cs_ai_agent/search.py
-```
-*Output:*
-```text
-Jalur penanganan tiket optimal: Diterima -> Level_1 -> Selesai
-Total estimasi waktu penanganan: 15 menit
-```
+* **Baseline Uniform Cost Search (`search.py`)**:
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/search.py
+  ```
+  *Output:*
+  ```text
+  Jalur penanganan tiket optimal: Diterima -> Level_1 -> Selesai
+  Total estimasi waktu penanganan: 15 menit
+  ```
 
-#### Menjalankan CSP Message Routing Solver (Milestone 2)
-```bash
-uv run src/ecommerce_cs_ai_agent/solver.py
-```
-*Output:*
-```text
-=== HASIL PERUTEAN PESAN PELANGGAN (CSP) ===
-MSG002 -> L2_Transaction_Agent
-MSG003 -> L1_RAG_AutoReply
-MSG001 -> L1_RAG_AutoReply
-MSG004 -> L1_RAG_AutoReply
-```
+* **CSP Message Routing Solver (`solver.py`)**:
+  ```bash
+  uv run src/ecommerce_cs_ai_agent/solver.py
+  ```
+  *Output:*
+  ```text
+  === HASIL PERUTEAN PESAN PELANGGAN (CSP) ===
+  MSG002 -> L2_Transaction_Agent
+  MSG003 -> L1_RAG_AutoReply
+  MSG001 -> L1_RAG_AutoReply
+  MSG004 -> L1_RAG_AutoReply
+  ```
 
 ---
 
-## Pengujian Otomatis (Automated Testing)
+## Pengujian Otomatis (`pytest`)
 
-Seluruh komponen sistem diuji secara komprehensif menggunakan kerangka kerja `pytest`:
+Menjalankan seluruh rangkaian pengujian unit untuk CSP Solver, algoritma *word-aware chunking*, persistensi ChromaDB, hybrid search, kueri typo/sinonim/ambigu, serta penolakan OOD:
 
-**Perintah Menjalankan Test:**
 ```bash
 uv run pytest
 ```
 
-**Ringkasan Hasil Uji (12 Tests Passed):**
+*Hasil yang diharapkan:*
 ```text
-tests\test_knowledge_base.py .......                                     [ 58%]
+tests\test_chunking.py .......                                           [ 30%]
+tests\test_knowledge_base.py ...........                                 [ 78%]
 tests\test_solver.py .....                                               [100%]
 
-============================= 12 passed in 13.67s =============================
+============================= 23 passed =============================
 ```
 
-Rincian cakupan pengujian:
-- **`test_solver.py` (5 pengujian)**: Validasi solusi konsistensi CSP, aturan node consistency, batasan kapasitas agen, penanganan pesan berprioritas tinggi, dan pencegahan penugasan L3 pada intent confidence rendah.
-- **`test_knowledge_base.py` (7 pengujian)**: Validasi kuantitas korpus ($\ge$ 10 dokumen), integritas indeks ChromaDB persisten, dimensi dense embedding (384), keberhasilan temu balik kueri relevan, keakuratan temu balik kueri sinonim, serta presisi penolakan untuk 2 skenario kueri *out-of-domain*.
-
-
+*(Catatan: jika dijalankan di lingkungan tanpa koneksi internet setelah model terunduh sebelumnya, tambahkan `HF_HUB_OFFLINE=1` sebelum `uv run`.)*

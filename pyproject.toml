@@ -1,10 +1,12 @@
 [project]
 name = "ecommerce-cs-ai-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "EduDesk AI — AI Copilot untuk otomasi layanan pelanggan ritel daring perlengkapan sekolah (SekolahMart) berbasis UCS, CSP, dan Hybrid Vector Search."
 readme = "README.md"
 authors = [
-    { name = "MutiaraSianturi", email = "mutiarasianturi006@gmail.com" }
+    { name = "MutiaraSianturi", email = "mutiarasianturi006@gmail.com" },
+    { name = "AdithyaSilaban", email = "adithyasilaban@gmail.com" },
+    { name = "ImmanuelTambunan", email = "immannueltambunan@gmail.com" },
 ]
 requires-python = ">=3.11"
 dependencies = [

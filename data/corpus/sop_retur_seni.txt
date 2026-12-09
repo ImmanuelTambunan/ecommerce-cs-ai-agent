@@ -1,11 +1,11 @@
 SOP RETUR PRODUK ALAT MUSIK DAN SENI SEKOLAH
 =============================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
 Prosedur ini mengatur proses pengembalian (retur) produk alat musik dan
-perlengkapan seni yang dibeli melalui platform BeliCepat.
+perlengkapan seni yang dibeli melalui platform SekolahMart.
 
 2. PRODUK YANG DICAKUP
 - Alat musik: recorder/suling, pianika, gitar akustik ukuran anak,
