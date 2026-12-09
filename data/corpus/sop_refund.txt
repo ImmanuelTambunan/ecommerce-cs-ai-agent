@@ -1,11 +1,11 @@
 SOP PENGEMBALIAN DANA (REFUND) DAN PEMBATALAN PESANAN
 =====================================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
 Prosedur ini mengatur proses pengembalian dana (refund) dan pembatalan pesanan
-untuk seluruh produk perlengkapan sekolah yang dijual melalui platform BeliCepat,
+untuk seluruh produk perlengkapan sekolah yang dijual melalui platform SekolahMart,
 termasuk seragam, sepatu, tas, alat tulis, buku, dan perlengkapan seni.
 
 2. SYARAT PENGAJUAN REFUND
@@ -26,7 +26,7 @@ f) Setelah barang diterima dan lolos inspeksi, refund diproses dalam 3-5 hari ke
 
 4. METODE PENGEMBALIAN DANA
 - Transfer bank: 3-5 hari kerja setelah barang diterima gudang.
-- Saldo BeliCepat (e-wallet internal): instan setelah disetujui.
+- Saldo SekolahMart (e-wallet internal): instan setelah disetujui.
 - Kartu kredit: 7-14 hari kerja tergantung bank penerbit.
 
 5. PEMBATALAN PESANAN

@@ -1,11 +1,11 @@
 SLA LAYANAN PELANGGAN DAN JAM OPERASIONAL CUSTOMER SERVICE
 ==========================================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
 Dokumen ini mengatur Service Level Agreement (SLA) dan jam operasional tim
-Customer Service platform BeliCepat.
+Customer Service platform SekolahMart.
 
 2. JAM OPERASIONAL
 - Senin - Jumat  : 08.00 - 21.00 WIB
@@ -14,11 +14,11 @@ Customer Service platform BeliCepat.
 - Hari Libur Nasional: Tutup (pesan akan direspons pada hari kerja berikutnya)
 
 3. CHANNEL LAYANAN
-a) Live Chat (di aplikasi/website BeliCepat):
+a) Live Chat (di aplikasi/website SekolahMart):
    - Respon pertama: maks 2 menit selama jam operasional.
    - Tersedia chatbot 24/7 untuk pertanyaan umum.
 
-b) Email (cs@belicepat.co.id):
+b) Email (cs@sekolahmart.co.id):
    - Respon pertama: maks 4 jam selama jam operasional.
    - Untuk email di luar jam operasional: dijawab pada hari kerja berikutnya
      sebelum pukul 10.00 WIB.

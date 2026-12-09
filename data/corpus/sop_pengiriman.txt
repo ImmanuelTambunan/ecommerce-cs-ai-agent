@@ -1,10 +1,10 @@
 SOP PENGIRIMAN BARANG (REGULER, KARGO, DAN SAME-DAY DELIVERY)
 =============================================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
-Prosedur ini mengatur proses pengiriman barang dari gudang BeliCepat ke alamat
+Prosedur ini mengatur proses pengiriman barang dari gudang SekolahMart ke alamat
 pelanggan, mencakup opsi pengiriman reguler, kargo, dan same-day delivery.
 
 2. OPSI PENGIRIMAN
@@ -40,7 +40,7 @@ c) SAME-DAY DELIVERY (hari yang sama, maks 6 jam)
 - Nomor resi otomatis dikirim via SMS/WhatsApp dan email setelah barang
   diserahkan ke kurir.
 - Pelanggan dapat melacak pesanan melalui halaman "Pesanan Saya" di
-  aplikasi/website BeliCepat atau langsung di website kurir.
+  aplikasi/website SekolahMart atau langsung di website kurir.
 
 5. KETERLAMBATAN PENGIRIMAN
 - Jika pengiriman melewati estimasi waktu, pelanggan dapat menghubungi CS.

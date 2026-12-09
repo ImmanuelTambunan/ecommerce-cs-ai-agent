@@ -1,6 +1,6 @@
 KEBIJAKAN GARANSI DAN KLAIM BARANG RUSAK / CACAT PRODUKSI
 =========================================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
@@ -34,7 +34,7 @@ c) Keputusan klaim:
 d) Jika disetujui, pelanggan tidak perlu mengirim barang rusak kembali untuk
    produk dengan nilai di bawah Rp 100.000.
 e) Untuk produk di atas Rp 100.000, pelanggan mengirim barang dan ongkos kirim
-   ditanggung BeliCepat.
+   ditanggung SekolahMart.
 
 5. BARANG TIDAK SESUAI DESKRIPSI
 - Jika barang yang diterima berbeda dari foto/deskripsi di website (warna, model,

@@ -1,10 +1,10 @@
 PANDUAN METODE PEMBAYARAN
 =========================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
-Panduan ini menjelaskan metode pembayaran yang tersedia di platform BeliCepat
+Panduan ini menjelaskan metode pembayaran yang tersedia di platform SekolahMart
 beserta ketentuan dan batas waktu pembayaran.
 
 2. METODE PEMBAYARAN YANG TERSEDIA
@@ -34,7 +34,7 @@ d) COD (CASH ON DELIVERY)
    - Pembayaran tunai ke kurir saat barang diterima.
    - Pelanggan harus menunjukkan kode OTP yang dikirim via SMS.
 
-e) SALDO BELICEPAT
+e) SALDO SEKOLAHMART
    - Top-up via transfer bank atau e-wallet.
    - Pembayaran instan tanpa biaya tambahan.
    - Minimal top-up: Rp 10.000.

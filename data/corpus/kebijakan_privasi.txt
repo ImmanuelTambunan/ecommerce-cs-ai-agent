@@ -1,11 +1,11 @@
 KEBIJAKAN PRIVASI DATA DAN AKUN PELANGGAN
 ==========================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
 Kebijakan ini mengatur pengumpulan, penyimpanan, penggunaan, dan perlindungan
-data pribadi pelanggan pada platform BeliCepat, termasuk data orang tua/wali
+data pribadi pelanggan pada platform SekolahMart, termasuk data orang tua/wali
 dan data siswa yang terkait dengan pembelian perlengkapan sekolah.
 
 2. DATA YANG DIKUMPULKAN
@@ -43,7 +43,7 @@ d) Data Teknis: alamat IP, jenis perangkat, cookies, log aktivitas website.
 - Data anak (nama, kelas, sekolah) disimpan secara terpisah dan terenkripsi.
 - Data anak hanya digunakan untuk fitur rekomendasi ukuran dan produk.
 - Orang tua/wali dapat menghapus data anak kapan saja.
-- BeliCepat tidak menampilkan iklan yang ditargetkan berdasarkan data anak.
+- SekolahMart tidak menampilkan iklan yang ditargetkan berdasarkan data anak.
 - Sesuai dengan UU Perlindungan Data Pribadi (UU PDP), pengumpulan data anak
   di bawah 17 tahun memerlukan persetujuan orang tua/wali.
 

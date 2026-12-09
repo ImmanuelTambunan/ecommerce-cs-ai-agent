@@ -19,7 +19,7 @@ CORPUS_DIR = REPO / "data" / "corpus"
 DB_PATH = REPO / "data" / "chroma_db"
 COLLECTION_NAME = None  # None = pakai koleksi pertama
 
-KUNCI_NAMA = ("nama_dokumen", "source", "sumber", "dokumen", "doc", "filename")
+KUNCI_NAMA = ("doc_id", "nama_dokumen", "source_file", "source", "sumber", "dokumen", "doc", "filename")
 
 
 def nama_dokumen(meta):
@@ -75,8 +75,9 @@ def main():
 
     # ---- 5. Deteksi kata terpotong di awal chunk (bukti perbaikan chunking) ----
     print("\nContoh awal 5 chunk pertama (periksa apakah ada kata yang terpotong):")
-    for d in data["documents"][:5]:
-        print(f"  \"{d[:50]}...\"")
+    for d, m in zip(data["documents"][:5], data["metadatas"][:5]):
+        teks_bersih = m.get("text", d)
+        print(f"  \"{teks_bersih[:50]}...\"")
 
 
 if __name__ == "__main__":

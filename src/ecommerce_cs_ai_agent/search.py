@@ -5,7 +5,7 @@ Ritel Daring Perlengkapan Sekolah
 
 Kasus:
 Pencarian jalur penanganan tiket secara otomatis
-pada platform ritel daring fiktif BeliCepat.
+pada platform ritel daring perlengkapan sekolah SekolahMart (EduDesk AI).
 """
 
 import heapq

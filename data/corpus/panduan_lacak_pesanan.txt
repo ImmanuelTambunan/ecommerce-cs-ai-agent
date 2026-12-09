@@ -1,14 +1,14 @@
 PANDUAN PENGGUNAAN FITUR LACAK PESANAN
 =======================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
 Panduan ini menjelaskan cara pelanggan melacak status pesanan dan pengiriman
-melalui platform BeliCepat.
+melalui platform SekolahMart.
 
 2. STATUS PESANAN
-Berikut tahapan status pesanan di platform BeliCepat:
+Berikut tahapan status pesanan di platform SekolahMart:
 
 a) MENUNGGU PEMBAYARAN
    - Pesanan telah dibuat tapi belum dibayar.
@@ -43,14 +43,14 @@ g) SEDANG DIANTAR
 h) DITERIMA
    - Barang telah sampai dan diterima oleh pelanggan/penerima.
    - Konfirmasi otomatis atau manual oleh pelanggan dalam 2 hari.
-   - Setelah dikonfirmasi, dana diteruskan ke BeliCepat.
+   - Setelah dikonfirmasi, dana diteruskan ke SekolahMart.
 
 i) SELESAI
    - Transaksi selesai. Poin loyalitas dikreditkan.
    - Pelanggan dapat memberikan rating dan ulasan produk.
 
 3. CARA MELACAK PESANAN
-a) Via Aplikasi/Website BeliCepat:
+a) Via Aplikasi/Website SekolahMart:
    - Login ke akun > menu "Pesanan Saya" > pilih pesanan > lihat detail.
    - Klik nomor resi untuk melihat pelacakan real-time.
 

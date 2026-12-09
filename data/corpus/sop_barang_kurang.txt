@@ -1,6 +1,6 @@
 SOP PELAPORAN BARANG KURANG ATAU SALAH KIRIM
 =============================================
-Platform: BeliCepat — Toko Daring Perlengkapan Sekolah
+Platform: SekolahMart — Toko Daring Perlengkapan Sekolah
 Berlaku sejak: 1 Januari 2026
 
 1. RUANG LINGKUP
@@ -31,7 +31,7 @@ a) BARANG KURANG:
      atau refund parsial.
 
 b) BARANG SALAH KIRIM:
-   - Pelanggan mengirim kembali barang yang salah (ongkir ditanggung BeliCepat).
+   - Pelanggan mengirim kembali barang yang salah (ongkir ditanggung SekolahMart).
    - Barang yang benar dikirimkan setelah barang salah diterima gudang.
    - Alternatif: pelanggan boleh menyimpan barang salah kirim jika nilainya
      di bawah Rp 50.000, dan barang yang benar tetap dikirim.
