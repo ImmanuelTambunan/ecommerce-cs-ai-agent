@@ -1,0 +1,41 @@
+| No | Dokumen | Jumlah Kata |
+|---|---|---|
+| 1 | faq_umum | 438 |
+| 2 | kebijakan_garansi | 270 |
+| 3 | kebijakan_grosir | 310 |
+| 4 | kebijakan_keluhan | 355 |
+| 5 | kebijakan_privasi | 366 |
+| 6 | kebijakan_promo | 315 |
+| 7 | panduan_lacak_pesanan | 392 |
+| 8 | panduan_pembayaran | 326 |
+| 9 | sla_layanan | 329 |
+| 10 | sop_barang_kurang | 271 |
+| 11 | sop_pengiriman | 327 |
+| 12 | sop_refund | 278 |
+| 13 | sop_retur_seni | 284 |
+| 14 | sop_tukar_ukuran | 294 |
+
+Total: 14 dokumen, 4555 kata.
+
+Koleksi: ecommerce_knowledge_base
+Total chunk            : 75
+Rata-rata karakter     : 457
+Rata-rata kata         : 66.3
+Chunk terpendek/terpanjang (karakter): 82 / 500
+
+Field metadata (jumlah chunk yang memilikinya):
+  - kategori: 75/75
+  - source_file: 75/75
+  - doc_id: 75/75
+  - chunk_index: 75/75
+  - text: 75/75
+
+Chunk per dokumen:
+  - (tidak diketahui): 75
+
+Contoh awal 5 chunk pertama (periksa apakah ada kata yang terpotong):
+  "FAQ (FREQUENTLY ASKED QUESTIONS) PLATFORM BELICEPA..."
+  "siswa SD, SMP, SMA, dan SMK di seluruh Indonesia. ..."
+  "2. PERTANYAAN TENTANG PRODUK T: Apakah seragam bis..."
+  "tabel ukuran (size chart) dan panduan cara menguku..."
+  "metode pengiriman: Reguler 2-5 hari kerja, Kargo 5..."
