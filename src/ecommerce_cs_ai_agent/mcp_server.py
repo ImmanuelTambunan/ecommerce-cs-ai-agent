@@ -6,6 +6,7 @@ dengan validasi input ketat agar agen ReAct dapat melakukan koreksi diri (self-c
 
 import re
 import sqlite3
+from datetime import date
 from pathlib import Path
 from fastmcp import FastMCP
 
@@ -17,13 +18,23 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DB_PATH = REPO_ROOT / "data" / "sekolahmart.db"
 
 ORDER_ID_PATTERN = re.compile(r"^SM-\d{4}$")
+BATAS_HARI_RETUR = 14  # sesuai sop_tukar_ukuran.txt: maksimal 14 hari setelah barang diterima
 
 
-def get_db_connection(db_path: Path = DB_PATH) -> sqlite3.Connection:
-    """Membuka koneksi SQLite dengan row_factory dict-like."""
-    conn = sqlite3.connect(db_path)
+def get_db_connection(db_path: Path | None = None) -> sqlite3.Connection:
+    """Membuka koneksi SQLite dengan row_factory dict-like.
+
+    DB_PATH dibaca saat fungsi dipanggil (bukan saat didefinisikan) agar
+    pengujian dapat mengarahkan server ke database sementara.
+    """
+    conn = sqlite3.connect(db_path or DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _hari_ini() -> date:
+    """Tanggal hari ini (dipisah agar mudah diganti saat pengujian)."""
+    return date.today()
 
 
 @mcp.tool()
@@ -87,6 +98,11 @@ def cek_stok(nama_produk: str, ukuran: str) -> dict:
             "sukses": False,
             "error": "Nama produk dan ukuran wajib diisi untuk mengecek stok.",
         }
+    if "%" in produk_bersih or "_" in produk_bersih:
+        return {
+            "sukses": False,
+            "error": "Nama produk tidak boleh mengandung karakter '%' atau '_'.",
+        }
 
     conn = get_db_connection()
     try:
@@ -117,6 +133,9 @@ def cek_stok(nama_produk: str, ukuran: str) -> dict:
 def buat_pengajuan_retur(id_pesanan: str, alasan: str, ukuran_baru: str = "") -> dict:
     """
     Mencatat pengajuan retur atau penukaran ukuran ke tabel pengajuan_retur.
+    Hanya untuk pesanan berstatus 'Selesai', maksimal 14 hari setelah barang diterima,
+    belum memiliki pengajuan retur yang masih diproses, dan (jika tukar ukuran)
+    ukuran baru tersedia di stok.
     """
     if not isinstance(id_pesanan, str) or not isinstance(alasan, str):
         return {
@@ -142,11 +161,16 @@ def buat_pengajuan_retur(id_pesanan: str, alasan: str, ukuran_baru: str = "") ->
             "sukses": False,
             "error": "Alasan retur wajib diisi sebelum mengajukan retur.",
         }
+    if len(alasan_bersih) > 500:
+        return {
+            "sukses": False,
+            "error": "Alasan retur terlalu panjang (maksimal 500 karakter).",
+        }
 
     conn = get_db_connection()
     try:
         pesanan = conn.execute(
-            "SELECT id_pesanan FROM pesanan WHERE id_pesanan = ?",
+            "SELECT id_pesanan, item, status, tanggal_terima FROM pesanan WHERE id_pesanan = ?",
             (id_bersih,),
         ).fetchone()
 
@@ -155,6 +179,64 @@ def buat_pengajuan_retur(id_pesanan: str, alasan: str, ukuran_baru: str = "") ->
                 "sukses": False,
                 "error": f"Pengajuan retur gagal: pesanan '{id_bersih}' tidak ditemukan.",
             }
+
+        # Aturan 1: retur hanya untuk pesanan yang sudah diterima pelanggan
+        if pesanan["status"] != "Selesai":
+            return {
+                "sukses": False,
+                "error": (
+                    f"Pengajuan retur gagal: pesanan {id_bersih} masih berstatus "
+                    f"'{pesanan['status']}'. Retur hanya dapat diajukan setelah pesanan Selesai."
+                ),
+            }
+
+        # Aturan 2: batas waktu retur sesuai SOP
+        if pesanan["tanggal_terima"]:
+            tanggal_terima = date.fromisoformat(pesanan["tanggal_terima"])
+            selisih_hari = (_hari_ini() - tanggal_terima).days
+            if selisih_hari > BATAS_HARI_RETUR:
+                return {
+                    "sukses": False,
+                    "error": (
+                        f"Pengajuan retur gagal: pesanan {id_bersih} diterima {selisih_hari} hari lalu, "
+                        f"melewati batas {BATAS_HARI_RETUR} hari sesuai SOP penukaran."
+                    ),
+                }
+
+        # Aturan 3: cegah pengajuan ganda
+        retur_aktif = conn.execute(
+            """
+            SELECT id_retur FROM pengajuan_retur
+            WHERE id_pesanan = ? AND status_retur = 'Diproses'
+            """,
+            (id_bersih,),
+        ).fetchone()
+        if retur_aktif:
+            return {
+                "sukses": False,
+                "error": (
+                    f"Pesanan {id_bersih} sudah memiliki pengajuan retur yang sedang diproses "
+                    f"(RET-{retur_aktif['id_retur']})."
+                ),
+            }
+
+        # Aturan 4: jika tukar ukuran, ukuran baru harus tersedia di stok
+        if ukuran_bersih:
+            stok = conn.execute(
+                """
+                SELECT jumlah_stok FROM stok_produk
+                WHERE LOWER(nama_produk) = LOWER(?) AND UPPER(ukuran) = ?
+                """,
+                (pesanan["item"], ukuran_bersih),
+            ).fetchone()
+            if not stok or stok["jumlah_stok"] <= 0:
+                return {
+                    "sukses": False,
+                    "error": (
+                        f"Ukuran {ukuran_bersih} untuk '{pesanan['item']}' tidak tersedia di stok, "
+                        "sehingga penukaran ukuran belum dapat diajukan."
+                    ),
+                }
 
         cursor = conn.cursor()
         cursor.execute(

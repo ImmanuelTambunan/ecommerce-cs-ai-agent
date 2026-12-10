@@ -1,12 +1,16 @@
 """test_milestone4.py - Pengujian unit Milestone 4 (FastMCP, RAG Tool, dan ReAct Agent)."""
 
 import asyncio
+from datetime import date
 from types import SimpleNamespace
 
+import pytest
 from fastmcp import Client as FastMCPClient
 from google.genai import types
 
+from ecommerce_cs_ai_agent import mcp_server
 from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
+from ecommerce_cs_ai_agent.init_db import init_database
 from ecommerce_cs_ai_agent.mcp_server import (
     buat_pengajuan_retur,
     cek_status_pesanan,
@@ -14,6 +18,17 @@ from ecommerce_cs_ai_agent.mcp_server import (
     mcp as store_mcp_server,
 )
 from ecommerce_cs_ai_agent.rag_tool import SIMILARITY_THRESHOLD, cari_sop
+
+
+@pytest.fixture(autouse=True)
+def db_sementara(tmp_path, monkeypatch):
+    """Setiap tes memakai salinan database simulasi sendiri agar data/sekolahmart.db tidak berubah."""
+    db_tes = tmp_path / "sekolahmart_test.db"
+    init_database(db_tes)
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_tes)
+    # Tanggal dibekukan agar aturan batas 14 hari retur tidak bergantung pada hari tes dijalankan
+    monkeypatch.setattr(mcp_server, "_hari_ini", lambda: date(2026, 12, 10))
+    return db_tes
 
 
 def test_cek_status_pesanan_valid():
@@ -44,6 +59,50 @@ def test_buat_pengajuan_retur_valid():
 def test_buat_pengajuan_retur_pesanan_tidak_ditemukan():
     hasil = buat_pengajuan_retur("SM-9999", "Salah ukuran", "XL")
     assert hasil["sukses"] is False
+
+
+def test_buat_pengajuan_retur_ditolak_jika_pesanan_belum_selesai():
+    hasil = buat_pengajuan_retur("SM-1001", "Ukuran kebesaran", "S")
+    assert hasil["sukses"] is False
+    assert "Dalam Pengiriman" in hasil["error"]
+
+
+def test_buat_pengajuan_retur_ditolak_jika_melewati_14_hari():
+    # SM-1003 diterima 2026-11-15, sudah 25 hari pada 2026-12-10
+    hasil = buat_pengajuan_retur("SM-1003", "Resleting rusak")
+    assert hasil["sukses"] is False
+    assert "14 hari" in hasil["error"]
+
+
+def test_buat_pengajuan_retur_ditolak_jika_ganda():
+    assert buat_pengajuan_retur("SM-1002", "Kekecilan", "XL")["sukses"] is True
+    kedua = buat_pengajuan_retur("SM-1002", "Kekecilan", "XL")
+    assert kedua["sukses"] is False
+    assert "sedang diproses" in kedua["error"]
+
+
+def test_buat_pengajuan_retur_ditolak_jika_ukuran_baru_tidak_ada_stok():
+    hasil = buat_pengajuan_retur("SM-1002", "Kekecilan", "XXL")
+    assert hasil["sukses"] is False
+    assert "tidak tersedia" in hasil["error"]
+
+
+def test_cek_stok_menolak_wildcard():
+    hasil = cek_stok("%", "XL")
+    assert hasil["sukses"] is False
+
+
+def test_validasi_argumen_mcp_tipe_salah_dan_kurang():
+    async def _cek():
+        async with FastMCPClient(store_mcp_server) as client:
+            salah_tipe = await client.call_tool(
+                "cek_status_pesanan", {"id_pesanan": 1002}, raise_on_error=False
+            )
+            kurang = await client.call_tool("cek_stok", {"nama_produk": "Celana"}, raise_on_error=False)
+            assert salah_tipe.is_error is True
+            assert kurang.is_error is True
+
+    asyncio.run(_cek())
 
 
 def test_cari_sop_relevan_sinonim_dan_out_of_domain():
@@ -140,10 +199,11 @@ def test_react_agent_multi_langkah_dan_self_correction(monkeypatch):
     assert agen.last_trace[2]["actions"][0]["protocol"] == "RAG"
     assert agen.last_trace[2]["observations"][0]["result"]["ditemukan"] is True
 
-    # Pastikan automatic_function_calling dimatikan dan model memakai gemini-3.5-flash
+    # Pastikan automatic_function_calling dimatikan, thought diminta, dan model memakai gemini-3.5-flash
     model_used, cfg = dummy_client.models.configs[0]
     assert model_used == "gemini-3.5-flash"
     assert cfg.automatic_function_calling.disable is True
+    assert cfg.thinking_config.include_thoughts is True
 
 
 def test_react_agent_berhenti_aman_pada_batas_iterasi():
