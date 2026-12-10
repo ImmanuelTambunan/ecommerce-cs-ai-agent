@@ -53,6 +53,10 @@ def init_database(db_path: Path = DB_PATH) -> None:
         )
     """)
 
+    # Kosongkan pengajuan retur lama agar data simulasi kembali bersih saat dijalankan ulang
+    cursor.execute("DELETE FROM pengajuan_retur")
+    cursor.execute("DELETE FROM sqlite_sequence WHERE name = 'pengajuan_retur'")
+
     # Data simulasi pesanan (INSERT OR REPLACE agar aman dijalankan ulang)
     data_pesanan = [
         ("SM-1001", "Budi Santoso", "Kemeja Seragam SD Putih", "M", "Dalam Pengiriman", None),
