@@ -178,7 +178,8 @@ def search(
     kategori : Optional[str], default None
         Filter metadata kategori dokumen untuk hybrid search terarah.
     use_hybrid : bool, default True
-        Jika True, menggabungkan Dense Cosine Similarity (0.70) dan BM25 (0.30).
+        Jika True, menggabungkan Dense Cosine Similarity dan BM25.
+        Kueri pendek (<=3 kata konten) memakai bobot BM25 lebih tinggi.
     """
     collection = _load_chroma_collection()
     total_chunks = collection.count()
@@ -214,7 +215,12 @@ def search(
         bm25_score = _compute_bm25_score(query_tokens, chunk_id, bm25_index)
 
         if use_hybrid:
-            final_score = 0.70 * dense_score + 0.30 * bm25_score
+            # Kueri pendek/typo lebih terbantu BM25
+            n_content = len([t for t in query_tokens if t not in STOPWORDS])
+            if n_content <= 3:
+                final_score = 0.55 * dense_score + 0.45 * bm25_score
+            else:
+                final_score = 0.70 * dense_score + 0.30 * bm25_score
         else:
             final_score = dense_score
 
