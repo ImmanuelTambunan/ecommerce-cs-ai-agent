@@ -235,6 +235,12 @@ def _trace_dari_agen(agent: Any) -> tuple[str, str, set[str]] | None:
                     if item.get("score") is not None:
                         info += f" · skor `{float(item['score']):.4f}`"
                     sumber.append(info)
+        if langkah.get("error"):
+            err = langkah["error"]
+            baris_trace.append(
+                f"**[Error API #{no}]** `{err.get('jenis')}` (kode `{err.get('kode')}`), "
+                f"gagal setelah {err.get('percobaan')} kali percobaan: {err.get('detail')}"
+            )
         if langkah.get("final_answer"):
             baris_trace.append(f"**[Final Answer #{no}]** Jawaban akhir disusun dari observasi di atas.")
 

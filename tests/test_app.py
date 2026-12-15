@@ -53,3 +53,17 @@ def test_contoh_skenario_ui_memakai_format_id_sm():
     gabungan = " ".join(app.SAMPLE_PROMPTS)
     assert "SM-1002" in gabungan
     assert "BC-" not in gabungan
+
+
+def test_panel_trace_menampilkan_error_api():
+    agen = SimpleNamespace(
+        last_trace=[
+            {
+                "step": 1, "thought": "", "actions": [], "observations": [],
+                "error": {"jenis": "server_sibuk", "kode": 503, "percobaan": 3, "detail": "high demand"},
+            }
+        ]
+    )
+    trace_md, _, tools = app._trace_dari_agen(agen)
+    assert "[Error API #1]" in trace_md and "503" in trace_md and "3 kali" in trace_md
+    assert tools == set()

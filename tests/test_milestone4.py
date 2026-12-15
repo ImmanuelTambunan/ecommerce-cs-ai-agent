@@ -262,3 +262,83 @@ def test_react_agent_berhenti_aman_pada_batas_iterasi():
     jawaban = agen.ask("Cek pesanan saya terus")
     assert "lebih dari 2 langkah" in jawaban
     assert len(agen.last_trace) == 2
+
+# ---------------------------------------------------------------------------
+# Ketahanan terhadap gangguan server Gemini (retry otomatis & pesan error jelas)
+# ---------------------------------------------------------------------------
+from google.genai import errors as genai_errors
+
+from ecommerce_cs_ai_agent.agent_core import _klasifikasi_error_api
+
+
+def _galat_gemini(kode: int, status: str, pesan: str = "galat simulasi"):
+    kelas = genai_errors.ServerError if kode >= 500 else genai_errors.ClientError
+    return kelas(kode, {"error": {"code": kode, "message": pesan, "status": status}})
+
+
+class _ModelsDenganGalat:
+    """Melempar galat dari daftar `galat` lebih dulu, lalu mengembalikan `respons`."""
+
+    def __init__(self, galat, respons=None):
+        self._galat = list(galat)
+        self._respons = list(respons or [])
+        self.jumlah_panggilan = 0
+
+    def generate_content(self, model, contents, config):
+        self.jumlah_panggilan += 1
+        if self._galat:
+            raise self._galat.pop(0)
+        return self._respons.pop(0)
+
+
+def _agen_dengan_galat(galat, respons=None):
+    models = _ModelsDenganGalat(galat, respons)
+    agen = EduDeskAgent(client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0))
+    return agen, models
+
+
+def test_retry_otomatis_pulih_setelah_503_sementara():
+    sibuk = _galat_gemini(503, "UNAVAILABLE", "This model is currently experiencing high demand.")
+    agen, models = _agen_dengan_galat([sibuk, sibuk], [_resp_text("Halo, ada yang bisa dibantu?")])
+
+    jawaban = agen.ask("Halo")
+
+    assert jawaban == "Halo, ada yang bisa dibantu?"
+    assert models.jumlah_panggilan == 3
+    assert not any("error" in langkah for langkah in agen.last_trace)
+
+
+def test_503_terus_menerus_menghasilkan_pesan_jelas_dan_jejak_error():
+    sibuk = _galat_gemini(503, "UNAVAILABLE", "This model is currently experiencing high demand.")
+    agen, models = _agen_dengan_galat([sibuk, sibuk, sibuk])
+
+    jawaban = agen.ask("Cek pesanan SM-1002")
+
+    assert models.jumlah_panggilan == 3
+    assert "sedang sibuk" in jawaban and "3 kali" in jawaban
+    assert agen.last_trace[-1]["error"]["jenis"] == "server_sibuk"
+    assert agen.last_trace[-1]["error"]["kode"] == 503
+    assert agen.history == []  # memori dikembalikan seperti sebelum pesan gagal
+
+
+def test_galat_permanen_tidak_dicoba_ulang():
+    tidak_ada = _galat_gemini(404, "NOT_FOUND", "models/gemini-x is not found")
+    agen, models = _agen_dengan_galat([tidak_ada])
+
+    jawaban = agen.ask("Halo")
+
+    assert models.jumlah_panggilan == 1
+    assert "GEMINI_MODEL" in jawaban
+
+
+def test_klasifikasi_jenis_galat_gemini():
+    import httpx
+
+    assert _klasifikasi_error_api(_galat_gemini(503, "UNAVAILABLE")) == "server_sibuk"
+    assert _klasifikasi_error_api(_galat_gemini(500, "INTERNAL")) == "server_sibuk"
+    assert _klasifikasi_error_api(_galat_gemini(429, "RESOURCE_EXHAUSTED")) == "kuota"
+    assert _klasifikasi_error_api(_galat_gemini(400, "INVALID_ARGUMENT", "API_KEY_INVALID")) == "api_key"
+    assert _klasifikasi_error_api(_galat_gemini(403, "PERMISSION_DENIED")) == "api_key"
+    assert _klasifikasi_error_api(_galat_gemini(404, "NOT_FOUND")) == "model"
+    assert _klasifikasi_error_api(httpx.ReadTimeout("timeout")) == "koneksi"
+    assert _klasifikasi_error_api(ValueError("lain")) == "lainnya"

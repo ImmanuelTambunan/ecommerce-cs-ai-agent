@@ -9,6 +9,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import time
 from typing import Any
 
 from dotenv import load_dotenv
@@ -23,6 +24,81 @@ load_dotenv()
 
 DEFAULT_MODEL = "gemini-3.5-flash"  # sesuai ketentuan Tugas 4 (Gemini 2.5 Flash)
 MAX_ITERATIONS = 8  # cukup untuk skenario status + SOP + stok + retur + 1x koreksi diri
+
+# Percobaan ulang otomatis untuk gangguan sementara dari server Gemini (mis. 503 "high demand").
+# Jeda (detik) sebelum percobaan ke-2, ke-3, dst. -> total maksimal 3 kali percobaan per langkah.
+RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
+# Batas waktu satu permintaan ke Gemini agar UI tidak menggantung tanpa kepastian.
+REQUEST_TIMEOUT_MS = 60_000
+
+# Pesan untuk pengguna per jenis gangguan. {percobaan} dan {model} diisi saat runtime.
+PESAN_ERROR_API = {
+    "server_sibuk": (
+        "Maaf, server AI (Google Gemini) sedang sibuk karena lonjakan permintaan. "
+        "Sistem sudah mencoba {percobaan} kali namun belum berhasil. "
+        "Silakan coba lagi dalam beberapa menit."
+    ),
+    "kuota": (
+        "Maaf, batas kuota penggunaan API Gemini sedang tercapai. "
+        "Silakan tunggu sekitar satu menit lalu coba lagi. "
+        "Jika terus terjadi, kuota harian API key kemungkinan sudah habis."
+    ),
+    "koneksi": (
+        "Maaf, tidak dapat terhubung ke server AI (Google Gemini) setelah {percobaan} kali percobaan. "
+        "Periksa koneksi internet Anda, lalu coba lagi."
+    ),
+    "api_key": (
+        "Maaf, layanan AI belum dapat digunakan karena API key Gemini tidak valid "
+        "atau tidak memiliki akses. Periksa nilai GEMINI_API_KEY di file .env."
+    ),
+    "model": (
+        "Maaf, model AI '{model}' tidak ditemukan atau tidak tersedia untuk API key ini. "
+        "Periksa nilai GEMINI_MODEL di file .env."
+    ),
+    "lainnya": (
+        "Maaf, terjadi gangguan tak terduga saat menghubungi layanan AI. "
+        "Silakan coba lagi beberapa saat lagi."
+    ),
+}
+
+# Jenis gangguan yang bersifat sementara sehingga layak dicoba ulang otomatis
+JENIS_ERROR_BISA_DIULANG = {"server_sibuk", "kuota", "koneksi"}
+
+
+def _klasifikasi_error_api(exc: Exception) -> str:
+    """Mengelompokkan galat pemanggilan Gemini ke salah satu kunci PESAN_ERROR_API."""
+    kode = getattr(exc, "code", None)
+    teks = str(exc).upper()
+
+    if kode in (500, 502, 503, 504) or "UNAVAILABLE" in teks or "OVERLOADED" in teks:
+        return "server_sibuk"
+    if kode == 429 or "RESOURCE_EXHAUSTED" in teks:
+        return "kuota"
+    if kode in (401, 403) or "API_KEY_INVALID" in teks or "PERMISSION_DENIED" in teks:
+        return "api_key"
+    if kode == 404 or "NOT_FOUND" in teks:
+        return "model"
+
+    try:
+        import httpx
+
+        if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+            return "koneksi"
+    except ImportError:
+        pass
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return "koneksi"
+    return "lainnya"
+
+
+class GagalPanggilGemini(Exception):
+    """Dilempar setelah seluruh percobaan memanggil Gemini gagal."""
+
+    def __init__(self, asal: Exception, jenis: str, percobaan: int) -> None:
+        super().__init__(str(asal))
+        self.asal = asal
+        self.jenis = jenis
+        self.percobaan = percobaan
 
 SYSTEM_INSTRUCTION = """
 Kamu adalah **EduDesk AI**, asisten Customer Service resmi untuk toko perlengkapan sekolah **SekolahMart**.
@@ -120,6 +196,7 @@ class EduDeskAgent:
         verbose: bool = True,
         client: Any | None = None,
         mcp_transport: Any | None = None,
+        retry_delays: tuple[float, ...] = RETRY_DELAYS,
     ) -> None:
         if client is None:
             api_key = os.getenv("GEMINI_API_KEY")
@@ -127,11 +204,15 @@ class EduDeskAgent:
                 raise ValueError(
                     "GEMINI_API_KEY belum ditemukan. Pastikan sudah diisi di file .env."
                 )
-            self.client = genai.Client(api_key=api_key)
+            self.client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+            )
         else:
             self.client = client
 
         self.model_name = model_name or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+        self.retry_delays = tuple(retry_delays)
         self.max_iterations = max_iterations
         self.verbose = verbose
         self.mcp_transport = mcp_transport or store_mcp_server
@@ -201,6 +282,34 @@ class EduDeskAgent:
                 "error": f"Terjadi kesalahan saat menjalankan '{tool_name}': {exc}",
             }
 
+    def _generate_dengan_retry(self, config: types.GenerateContentConfig, langkah: int) -> Any:
+        """Memanggil Gemini; gangguan sementara (503/429/timeout) dicoba ulang otomatis.
+
+        Galat permanen (API key salah, model tidak ada) langsung dilempar tanpa
+        percobaan ulang karena mengulang tidak akan mengubah hasilnya.
+        """
+        percobaan = 0
+        while True:
+            percobaan += 1
+            try:
+                return self.client.models.generate_content(
+                    model=self.model_name,
+                    contents=self.history,
+                    config=config,
+                )
+            except Exception as exc:
+                jenis = _klasifikasi_error_api(exc)
+                if jenis in JENIS_ERROR_BISA_DIULANG and percobaan <= len(self.retry_delays):
+                    jeda = self.retry_delays[percobaan - 1]
+                    if self.verbose:
+                        print(
+                            f"[Retry #{langkah}] Percobaan {percobaan} gagal ({jenis}: "
+                            f"{getattr(exc, 'code', type(exc).__name__)}), mencoba lagi dalam {jeda:g} detik..."
+                        )
+                    time.sleep(jeda)
+                    continue
+                raise GagalPanggilGemini(exc, jenis, percobaan) from exc
+
     def reset_memory(self) -> None:
         """Menghapus riwayat percakapan sebelumnya."""
         self.history.clear()
@@ -236,27 +345,33 @@ class EduDeskAgent:
 
         for langkah in range(1, self.max_iterations + 1):
             try:
-                response = self.client.models.generate_content(
-                    model=self.model_name,
-                    contents=self.history,
-                    config=config,
-                )
-            except Exception as exc:
+                response = self._generate_dengan_retry(config, langkah)
+            except GagalPanggilGemini as gagal:
                 # Kembalikan memori ke kondisi sebelum pesan ini agar riwayat tidak rusak
                 del self.history[panjang_history_awal:]
-                                # Detail teknis hanya untuk jejak (verbose); pelanggan menerima pesan yang ramah
-                if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc):
-                    error_msg = (
-                        "Maaf, layanan AI sedang mencapai batas penggunaan. "
-                        "Silakan coba lagi beberapa saat lagi."
-                    )
-                else:
-                    error_msg = (
-                        "Maaf, terjadi gangguan saat menghubungi layanan AI. "
-                        "Silakan coba lagi beberapa saat lagi."
-                    )
+                error_msg = PESAN_ERROR_API[gagal.jenis].format(
+                    percobaan=gagal.percobaan, model=self.model_name
+                )
+                # Detail teknis dicatat di jejak agar terlihat di panel transparansi UI
+                self.last_trace.append(
+                    {
+                        "step": langkah,
+                        "thought": "",
+                        "actions": [],
+                        "observations": [],
+                        "error": {
+                            "jenis": gagal.jenis,
+                            "kode": getattr(gagal.asal, "code", None) or type(gagal.asal).__name__,
+                            "percobaan": gagal.percobaan,
+                            "detail": str(gagal.asal)[:300],
+                        },
+                    }
+                )
                 if self.verbose:
-                    print(f"[Observation #{langkah} - Error API] {exc}")
+                    print(
+                        f"[Observation #{langkah} - Error API] {gagal.jenis} setelah "
+                        f"{gagal.percobaan} percobaan: {gagal.asal}"
+                    )
                 return error_msg
 
             kandidat = response.candidates[0] if getattr(response, "candidates", None) else None
