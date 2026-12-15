@@ -1,0 +1,329 @@
+"""test_milestone5.py - Pengujian Milestone 5: streaming, human-in-the-loop, dan dashboard Gradio.
+
+Gemini disimulasikan (tidak memakai kuota API); server FastMCP, SQLite, dan ChromaDB yang dipakai asli.
+"""
+
+import importlib.util
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import gradio as gr
+import pytest
+from google.genai import errors as genai_errors
+from google.genai import types
+
+from ecommerce_cs_ai_agent import mcp_server
+from ecommerce_cs_ai_agent.agent_core import EduDeskAgent
+from ecommerce_cs_ai_agent.init_db import init_database
+
+APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
+_spec = importlib.util.spec_from_file_location("edudesk_app", APP_PATH)
+app = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(app)
+
+TANGGAL_UJI = date(2026, 12, 10)
+
+
+@pytest.fixture(autouse=True)
+def db_sementara(tmp_path, monkeypatch):
+    db_tes = tmp_path / "sekolahmart_test.db"
+    init_database(db_tes, hari_ini=TANGGAL_UJI)
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_tes)
+    monkeypatch.setattr(mcp_server, "_hari_ini", lambda: TANGGAL_UJI)
+    return db_tes
+
+
+# ---------------------------------------------------------------------------
+# Simulasi Gemini (streaming)
+# ---------------------------------------------------------------------------
+def _potongan(*parts):
+    return SimpleNamespace(candidates=[SimpleNamespace(content=types.Content(role="model", parts=list(parts)))])
+
+
+def _teks(t, thought=False):
+    p = types.Part.from_text(text=t)
+    if thought:
+        p.thought = True
+    return p
+
+
+def _panggil(nama, **args):
+    return types.Part(function_call=types.FunctionCall(name=nama, args=args))
+
+
+class _ModelsStream:
+    """Setiap item skrip = daftar potongan stream untuk satu panggilan model, atau Exception."""
+
+    def __init__(self, skrip):
+        self._skrip = list(skrip)
+        self.panggilan = 0
+
+    def generate_content_stream(self, model, contents, config):
+        self.panggilan += 1
+        item = self._skrip.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return iter(item)
+
+    def generate_content(self, model, contents, config):  # dipakai ask() non-stream
+        potongan = list(self.generate_content_stream(model, contents, config))
+        semua = [p for c in potongan for p in c.candidates[0].content.parts]
+        return _potongan(*semua)
+
+
+def _agen(skrip, **kw):
+    models = _ModelsStream(skrip)
+    agen = EduDeskAgent(client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0), **kw)
+    return agen, models
+
+
+def _jumlah_retur(db):
+    conn = mcp_server.get_db_connection(db)
+    try:
+        return conn.execute("SELECT COUNT(*) FROM pengajuan_retur").fetchone()[0]
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Agen: streaming token
+# ---------------------------------------------------------------------------
+def test_ask_stream_mengalirkan_token_bertahap_setelah_tool():
+    agen, _ = _agen(
+        [
+            [_potongan(_teks("Perlu cek status pesanan.", thought=True), _panggil("cek_status_pesanan", id_pesanan="SM-1002"))],
+            [_potongan(_teks("Pesanan ")), _potongan(_teks("SM-1002 ")), _potongan(_teks("sudah Selesai."))],
+        ]
+    )
+
+    events = list(agen.ask_stream("Cek SM-1002"))
+    tipe = [e["tipe"] for e in events]
+
+    assert [e["teks"] for e in events if e["tipe"] == "token"] == ["Pesanan ", "SM-1002 ", "sudah Selesai."]
+    assert tipe.index("thought") < tipe.index("action") < tipe.index("observation") < tipe.index("token")
+    assert events[-1] == {"tipe": "final", "teks": "Pesanan SM-1002 sudah Selesai."}
+    obs = next(e for e in events if e["tipe"] == "observation")
+    assert obs["result"]["sukses"] is True and obs["durasi"] >= 0
+    assert [k.role for k in agen.history] == ["user", "model", "user", "model"]
+
+
+def test_stream_dicoba_ulang_saat_server_sibuk_sebelum_token():
+    sibuk = genai_errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+    agen, models = _agen([sibuk, [_potongan(_teks("Halo!"))]])
+
+    events = list(agen.ask_stream("Halo"))
+
+    assert models.panggilan == 2
+    assert any(e["tipe"] == "retry" and e["kode"] == 503 for e in events)
+    assert events[-1]["teks"] == "Halo!"
+
+
+# ---------------------------------------------------------------------------
+# Agen: human-in-the-loop
+# ---------------------------------------------------------------------------
+_RETUR = dict(id_pesanan="SM-1002", alasan="Kekecilan", ukuran_baru="XL")
+
+
+def test_aksi_pengubah_data_ditahan_sampai_disetujui(db_sementara):
+    agen, _ = _agen(
+        [
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Mohon konfirmasi pengajuan tukar ke XL."))],
+            # giliran 2 (pelanggan membalas "ya")
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Pengajuan berhasil: RET-1."))],
+        ],
+        wajib_konfirmasi=True,
+    )
+
+    events = list(agen.ask_stream("Tolong tukar SM-1002 ke XL"))
+    assert any(e["tipe"] == "konfirmasi" for e in events)
+    assert agen.aksi_menunggu == {"tool": "buat_pengajuan_retur", "args": _RETUR}
+    assert _jumlah_retur(db_sementara) == 0  # data belum berubah
+
+    events = list(agen.ask_stream("Ya, lanjutkan"))
+    obs = next(e for e in events if e["tipe"] == "observation")
+    assert obs["result"]["sukses"] is True and obs["result"]["id_tiket"] == "RET-1"
+    assert agen.aksi_menunggu is None
+    assert _jumlah_retur(db_sementara) == 1
+
+
+def test_pembatalan_dan_balasan_bukan_persetujuan_tidak_memberi_izin(db_sementara):
+    agen, _ = _agen(
+        [
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Mohon konfirmasi."))],
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Baik, menunggu keputusan Anda."))],
+        ],
+        wajib_konfirmasi=True,
+    )
+    list(agen.ask_stream("Tukar SM-1002 ke XL"))
+    agen.batalkan_aksi()
+    assert agen.aksi_menunggu is None
+
+    events = list(agen.ask_stream("nanti dulu, saya pikir-pikir"))
+    assert any(e["tipe"] == "konfirmasi" for e in events)  # tetap ditahan
+    assert _jumlah_retur(db_sementara) == 0
+
+
+def test_cli_tanpa_konfirmasi_tetap_menjalankan_aksi(db_sementara):
+    agen, _ = _agen(
+        [[_potongan(_panggil("buat_pengajuan_retur", **_RETUR))], [_potongan(_teks("Selesai."))]]
+    )
+    assert agen.ask("Tukar SM-1002 ke XL") == "Selesai."
+    assert _jumlah_retur(db_sementara) == 1
+
+
+def test_proses_dihentikan_memulihkan_memori_percakapan():
+    agen, _ = _agen(
+        [[_potongan(_panggil("cek_status_pesanan", id_pesanan="SM-1002"))], [_potongan(_teks("x"))]]
+    )
+    gen = agen.ask_stream("Cek SM-1002")
+    next(gen)  # agen sudah mulai bekerja
+    gen.close()  # pengguna menekan Hentikan
+    assert agen.history == []
+    assert agen.jumlah_giliran == 0
+
+
+# ---------------------------------------------------------------------------
+# Dashboard Gradio (app.py)
+# ---------------------------------------------------------------------------
+def _jalankan(gen):
+    hasil = None
+    for hasil in gen:
+        pass
+    return hasil
+
+
+def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
+    agen, _ = _agen(
+        [
+            # Giliran 1: cek status + SOP (multi-langkah)
+            [_potongan(_teks("Cek pesanan dulu.", thought=True), _panggil("cek_status_pesanan", id_pesanan="SM-1002"))],
+            [_potongan(_panggil("cari_sop", query="syarat tukar ukuran seragam"))],
+            [_potongan(_teks("Pesanan SM-1002 Selesai. ")), _potongan(_teks("Bisa ditukar maks 14 hari."))],
+            # Giliran 2: ajukan retur -> ditahan
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Silakan setujui pengajuan tukar ukuran ke XL."))],
+            # Persetujuan lewat tombol
+            [_potongan(_panggil("buat_pengajuan_retur", **_RETUR))],
+            [_potongan(_teks("Pengajuan RET-1 berhasil dibuat."))],
+        ],
+        wajib_konfirmasi=True,
+    )
+
+    riwayat, teks, agen_out, sumber, alat, jejak, hitl, hitl_md, sesi = _jalankan(
+        app.stream_chat("SM-1002 kekecilan, apa syarat tukar ukuran?", [], agen)
+    )
+    assert teks == "" and agen_out is agen
+    assert riwayat[0] == {"role": "user", "content": "SM-1002 kekecilan, apa syarat tukar ukuran?"}
+    jejak_msg = riwayat[1]
+    assert jejak_msg["metadata"]["status"] == "done" and "duration" in jejak_msg["metadata"]
+    assert "Action 1" in jejak_msg["content"] and "Action 2" in jejak_msg["content"]
+    assert "Final Answer" in jejak_msg["content"]
+    assert riwayat[2] == {"role": "assistant", "content": "Pesanan SM-1002 Selesai. Bisa ditukar maks 14 hari."}
+    assert "sop_tukar_ukuran.txt" in sumber and "src-card" in sumber
+    assert "cek_status_pesanan" in alat and "Sukses" in alat
+    assert len(jejak) == 3 and hitl["visible"] is False
+    assert "1 pesan pelanggan" in sesi
+
+    riwayat, *_, hitl, hitl_md, sesi = _jalankan(app.stream_chat("Tolong ajukan tukar ke XL", riwayat, agen))
+    assert hitl["visible"] is True
+    assert "buat_pengajuan_retur" in hitl_md and "SM-1002" in hitl_md
+    assert _jumlah_retur(db_sementara) == 0
+
+    riwayat, _, _, _, alat, _, hitl, _, sesi = _jalankan(app.setujui_aksi(riwayat, agen))
+    assert hitl["visible"] is False
+    assert riwayat[-1]["content"] == "Pengajuan RET-1 berhasil dibuat."
+    assert _jumlah_retur(db_sementara) == 1
+    assert "3 pesan pelanggan" in sesi  # memori multi-turn terjaga
+
+
+def test_dashboard_tanpa_api_key_tidak_crash(monkeypatch):
+    monkeypatch.setattr(app, "_buat_agen", lambda: (None, "⚠️ GEMINI_API_KEY belum ditemukan."))
+    riwayat, *_ = _jalankan(app.stream_chat("Halo", [], None))
+    assert riwayat[-1]["role"] == "assistant" and "GEMINI_API_KEY" in riwayat[-1]["content"]
+
+
+def test_dashboard_menangani_exception_tak_terduga():
+    class _AgenRusak:
+        last_trace = []
+        aksi_menunggu = None
+        model_name = "x"
+        jumlah_giliran = 0
+
+        def ask_stream(self, pesan):
+            yield {"tipe": "action", "step": 1, "tool": "cek_stok", "protocol": "MCP", "args": {}}
+            raise RuntimeError("koneksi putus")
+
+    riwayat, *_ = _jalankan(app.stream_chat("Cek stok", [], _AgenRusak()))
+    assert "kendala" in riwayat[-1]["content"].lower()
+    assert riwayat[1]["metadata"]["status"] == "done"
+
+
+def test_dashboard_menampilkan_error_api_dengan_jelas():
+    sibuk = genai_errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+    agen, _ = _agen([sibuk, sibuk, sibuk])
+    riwayat, *_ = _jalankan(app.stream_chat("Halo", [], agen))
+    assert "sedang sibuk" in riwayat[-1]["content"]
+    assert "Error API" in riwayat[1]["content"] and "percobaan ulang" in riwayat[1]["content"]
+
+
+def test_render_sumber_aman_dari_html_dan_menampilkan_skor():
+    html_out = app.render_sumber(
+        [{"source_file": "x.txt", "chunk_index": 2, "score": 0.61, "content": "<script>alert(1)</script>", "judul": "SOP X"}]
+    )
+    assert "<script>" not in html_out and "&lt;script&gt;" in html_out
+    assert "0.610" in html_out and "width:61%" in html_out
+    assert "Belum ada dokumen" in app.render_sumber([])
+
+
+def test_ringkas_observasi():
+    assert "menunggu persetujuan" in app._ringkas_observasi("buat_pengajuan_retur", {"menunggu_konfirmasi": True})
+    assert "di luar domain" in app._ringkas_observasi(
+        "cari_sop", {"ditemukan": False, "skor_tertinggi": 0.2, "threshold": 0.35}
+    )
+    assert app._ringkas_observasi("cek_stok", {"sukses": False, "error": "tidak ditemukan"}).startswith("❌")
+
+
+def test_tombol_hentikan_menutup_jejak_pending():
+    riwayat = app.tandai_dihentikan(
+        [{"role": "user", "content": "x"}, {"role": "assistant", "content": "…", "metadata": {"title": "t", "status": "pending"}}]
+    )
+    assert riwayat[1]["metadata"]["status"] == "done"
+    assert "dihentikan" in riwayat[-1]["content"]
+
+
+def test_skenario_demo_memakai_format_id_sm():
+    gabungan = " ".join(app.SAMPLE_PROMPTS)
+    assert "SM-1002" in gabungan and "BC-" not in gabungan
+
+
+def test_build_app_dengan_status_sistem():
+    demo = app.build_app({"LLM": (True, "gemini-3.5-flash"), "Database": (False, "gagal")})
+    assert isinstance(demo, gr.Blocks)
+    assert 'class="chip off"' in app.render_status_sistem({"Database": (False, "gagal")})
+
+
+def test_stream_gagal_tak_terduga_dialihkan_ke_non_stream():
+    class _ModelsStreamRusak(_ModelsStream):
+        def generate_content_stream(self, model, contents, config):
+            self.panggilan += 1
+            raise RuntimeError("perilaku stream tak terduga")
+
+        def generate_content(self, model, contents, config):
+            return _potongan(_teks("Jawaban mode biasa."))
+
+    models = _ModelsStreamRusak([])
+    agen = EduDeskAgent(client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0))
+
+    events = list(agen.ask_stream("Halo"))
+
+    assert any(e["tipe"] == "retry" and e["jenis"] == "fallback_non_stream" for e in events)
+    assert events[-1] == {"tipe": "final", "teks": "Jawaban mode biasa."}
+    riwayat, *_ = _jalankan(app.stream_chat("Halo", [], EduDeskAgent(
+        client=SimpleNamespace(models=_ModelsStreamRusak([])), verbose=False, retry_delays=(0, 0))))
+    assert "dialihkan otomatis ke mode non-streaming" in riwayat[1]["content"]
+    assert riwayat[-1]["content"] == "Jawaban mode biasa."

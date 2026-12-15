@@ -29,3 +29,4 @@ data/chroma_db/
 
 # Database SQLite simulasi (dibuat otomatis oleh init_db.py / mcp_server.py, tanggal relatif hari ini)
 data/sekolahmart.db
+data/umpan_balik.jsonl

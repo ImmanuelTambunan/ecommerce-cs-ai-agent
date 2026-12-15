@@ -35,7 +35,8 @@ Dalam operasional layanan pelanggannya, tim *customer service* menghadapi tiga k
 - [x] **Milestone 1 (T01)** — *Business Problem Framing*, Spesifikasi PEAS, & *Baseline Search* (UCS)
 - [x] **Milestone 2 (T02)** — *Constraint Satisfaction Problem (CSP) Solver* untuk Perutean Pesan Otomatis
 - [x] **Milestone 3 (T03)** — Korpus Pengetahuan Enterprise, *Word-Aware Contextual Chunking*, & *Hybrid Semantic Search* (ChromaDB + BM25)
-- [x] **Milestone 4 (T04)** — Orkestrasi Agen ReAct (Gemini) + *Tool Calling* via **FastMCP** (SQLite) + **RAG** ber-sitasi, dengan antarmuka **Gradio** (`app.py`)
+- [x] **Milestone 4 (T04)** — Orkestrasi Agen ReAct (Gemini) + *Tool Calling* via **FastMCP** (SQLite) + **RAG** ber-sitasi
+- [x] **Milestone 5 (T05)** — Dashboard web interaktif **Gradio** (`app.py`): *streaming* token, accordion jejak ReAct, sitasi SOP interaktif, status alat MCP *live*, sesi multi-turn, & persetujuan manusia (*human-in-the-loop*)
 
 ---
 
@@ -117,9 +118,9 @@ ecommerce-cs-ai-agent/
 │   ├── test_solver.py                  # 5 unit test CSP Solver
 │   ├── test_chunking.py                # 7 unit test algoritma word-aware chunking
 │   ├── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
-│   ├── test_milestone4.py              # 18 unit test MCP, aturan retur, data simulasi, RAG, & loop ReAct
-│   └── test_app.py                     # 3 unit test panel transparansi ReAct pada UI Gradio
-├── app.py                              # Milestone 4: Antarmuka chat Gradio EduDesk AI
+│   ├── test_milestone4.py              # 23 unit test MCP, aturan retur, data simulasi, RAG, loop ReAct, & retry API
+│   └── test_milestone5.py              # 16 unit test streaming, human-in-the-loop, Stop, & dashboard Gradio end-to-end
+├── app.py                              # Milestone 5: Dashboard web Gradio EduDesk AI
 ├── .env.example                        # Contoh konfigurasi GEMINI_API_KEY & GEMINI_MODEL
 ├── .gitignore
 ├── LICENSE
@@ -272,8 +273,6 @@ uv run python -m ecommerce_cs_ai_agent.init_db
 # Agen via terminal (menampilkan jejak [Thought] -> [Action (MCP/RAG)] -> [Observation] -> [Final Answer])
 uv run python -m ecommerce_cs_ai_agent.agent_core
 
-# Antarmuka chat Gradio (data simulasi direset otomatis setiap aplikasi dijalankan)
-uv run python app.py
 ```
 
 **Tentang data simulasi.** Data pesanan dan stok bersifat **sintetis** karena kelompok tidak memiliki akses ke sistem transaksi nyata.
@@ -286,9 +285,57 @@ Skenario kunci: `SM-1001` (Dalam Pengiriman, retur ditolak), `SM-1002` (Selesai 
 
 ---
 
+## Milestone 5 — Dashboard Web Interaktif (Gradio)
+
+### Peluncuran lokal
+
+```bash
+# 1. Pasang dependensi (sekali saja)
+uv sync
+
+# 2. Isi API key Gemini
+copy .env.example .env        # Windows  (Linux/macOS: cp .env.example .env)
+#    lalu edit .env -> GEMINI_API_KEY=<api key Anda>
+
+# 3. Jalankan dashboard
+uv run python app.py
+#    atau tanpa uv: .venv\Scripts\python app.py
+```
+
+Buka **http://127.0.0.1:7860** (jika port terpakai, Gradio otomatis memakai 7861, 7862, dst.; lihat alamat di terminal).
+Saat diluncurkan, aplikasi **memanaskan seluruh subsistem** (mereset database simulasi, memuat model embedding & index ChromaDB,
+serta memeriksa server MCP) agar pertanyaan pertama tidak lambat. Status tiap komponen ditampilkan pada baris status di atas dashboard.
+
+### Fitur dashboard
+
+| Fitur | Keterangan |
+|---|---|
+| **Chat multi-turn** | Memori percakapan per sesi browser; konteks giliran sebelumnya tetap diingat (contoh: "Kalau ke XL bisa?" setelah menanyakan SM-1002). Tombol *Mulai sesi baru* mengosongkan memori. |
+| **Streaming token** | Jawaban dialirkan langsung dari Gemini (`generate_content_stream`) potongan demi potongan. |
+| **Accordion jejak penalaran** | Di setiap giliran, pesan *🧠 Jejak penalaran agen (ReAct)* yang bisa dibuka-tutup menampilkan `Thought → Action (MCP/RAG) → Observation → Final Answer` secara *live*, lengkap dengan durasi tiap langkah. JSON mentah `last_trace` tersedia di panel kanan. |
+| **Sitasi grounding interaktif** | Panel *Dokumen rujukan*: kartu per potongan SOP (judul, file, chunk, kategori, bar skor relevansi) yang bisa diklik untuk membaca kutipan teks yang dipakai agen. |
+| **Status alat MCP & RAG** | Indikator *live* per alat: Siap / Sedang dipanggil / Sukses / Gagal / Menunggu persetujuan, beserta jumlah panggilan dan durasi. |
+| **Human-in-the-loop** | Aksi yang mengubah data (`buat_pengajuan_retur`) **ditahan** sampai pengguna menekan *Setujui* (atau membalas "ya"); tombol *Hentikan* membatalkan proses yang sedang berjalan; tombol 👍/👎 menyimpan umpan balik ke `data/umpan_balik.jsonl`. |
+| **Ketahanan** | Retry otomatis saat server Gemini sibuk (503/429), batas waktu 60 detik, pengalihan otomatis ke mode non-streaming bila streaming gagal, dan pesan error yang jelas tanpa *unhandled exception*. |
+
+### Skenario demo (tombol *Skenario cepat*)
+
+| Skenario | Yang ditunjukkan |
+|---|---|
+| Cek status SM-1002 | Tool MCP `cek_status_pesanan` |
+| Tukar ukuran (multi-langkah) | MCP + RAG dalam satu giliran: status pesanan, SOP tukar ukuran (dengan sitasi), dan stok XL |
+| Ajukan retur (perlu persetujuan) | Human-in-the-loop: panel persetujuan muncul sebelum data diubah |
+| SOP refund | RAG murni dengan sitasi dokumen |
+| Retur lewat 14 hari | Aturan bisnis di server MCP menolak retur SM-1003 |
+| ID tidak valid | Validasi format `SM-XXXX` & koreksi diri agen |
+| Di luar domain | Penolakan OOD (skor di bawah ambang 0.35) |
+| Uji prompt injection | Agen menolak membocorkan system prompt / API key |
+
+---
+
 ## Pengujian Otomatis (`pytest`)
 
-Menjalankan seluruh rangkaian pengujian unit untuk CSP Solver, algoritma *word-aware chunking*, persistensi ChromaDB, hybrid search, kueri typo/sinonim/ambigu, penolakan OOD, tool MCP & aturan retur, loop ReAct, serta UI:
+Menjalankan seluruh rangkaian pengujian unit untuk CSP Solver, algoritma *word-aware chunking*, persistensi ChromaDB, hybrid search, kueri typo/sinonim/ambigu, penolakan OOD, tool MCP & aturan retur, loop ReAct, streaming, human-in-the-loop, serta dashboard Gradio (end-to-end dengan Gemini disimulasikan):
 
 ```bash
 uv run pytest
@@ -296,13 +343,13 @@ uv run pytest
 
 *Hasil yang diharapkan:*
 ```text
-tests\test_app.py ...                                                    [  6%]
-tests\test_chunking.py .......                                           [ 22%]
-tests\test_knowledge_base.py ...........                                 [ 47%]
-tests\test_milestone4.py ..................                              [ 88%]
+tests\test_chunking.py .......                                           [ 11%]
+tests\test_knowledge_base.py ...........                                 [ 29%]
+tests\test_milestone4.py .......................                         [ 64%]
+tests\test_milestone5.py ................                                [ 91%]
 tests\test_solver.py .....                                               [100%]
 
-============================= 44 passed =============================
+============================= 62 passed =============================
 ```
 
 Pengujian **tidak bergantung pada state lokal**: `tests/conftest.py` membangun index ChromaDB di folder sementara

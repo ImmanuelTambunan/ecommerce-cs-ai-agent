@@ -340,5 +340,22 @@ def test_klasifikasi_jenis_galat_gemini():
     assert _klasifikasi_error_api(_galat_gemini(400, "INVALID_ARGUMENT", "API_KEY_INVALID")) == "api_key"
     assert _klasifikasi_error_api(_galat_gemini(403, "PERMISSION_DENIED")) == "api_key"
     assert _klasifikasi_error_api(_galat_gemini(404, "NOT_FOUND")) == "model"
-    assert _klasifikasi_error_api(httpx.ReadTimeout("timeout")) == "koneksi"
+    assert _klasifikasi_error_api(httpx.ReadTimeout("timeout")) == "timeout"
+    assert _klasifikasi_error_api(httpx.ConnectTimeout("connect")) == "koneksi"
+    assert _klasifikasi_error_api(httpx.ConnectError("refused")) == "koneksi"
+
+    # google-genai terbaru memakai httpx2: kelas berbeda, nama sama -> tetap dikenali
+    class TimeoutException(Exception): ...
+    class ReadTimeout(TimeoutException): ...
+    assert _klasifikasi_error_api(ReadTimeout("The read operation timed out")) == "timeout"
     assert _klasifikasi_error_api(ValueError("lain")) == "lainnya"
+
+
+
+def test_timeout_tidak_dicoba_ulang_dan_pesannya_jelas():
+    import httpx
+
+    agen, models = _agen_dengan_galat([httpx.ReadTimeout("The read operation timed out")])
+    jawaban = agen.ask("Halo")
+    assert models.jumlah_panggilan == 1
+    assert "tidak merespons dalam 60 detik" in jawaban
