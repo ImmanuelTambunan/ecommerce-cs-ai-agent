@@ -19,23 +19,37 @@ Total: 14 dokumen, 4555 kata.
 
 Koleksi: ecommerce_knowledge_base
 Total chunk            : 75
-Rata-rata karakter     : 457
-Rata-rata kata         : 66.3
-Chunk terpendek/terpanjang (karakter): 82 / 500
+Rata-rata karakter     : 538
+Rata-rata kata         : 77.2
+Chunk terpendek/terpanjang (karakter): 200 / 602
 
 Field metadata (jumlah chunk yang memilikinya):
-  - kategori: 75/75
-  - source_file: 75/75
   - doc_id: 75/75
-  - chunk_index: 75/75
   - text: 75/75
+  - judul: 75/75
+  - source_file: 75/75
+  - chunk_index: 75/75
+  - kategori: 75/75
 
 Chunk per dokumen:
-  - (tidak diketahui): 75
+  - faq_umum: 7
+  - kebijakan_garansi: 5
+  - kebijakan_grosir: 5
+  - kebijakan_keluhan: 6
+  - kebijakan_privasi: 6
+  - kebijakan_promo: 5
+  - panduan_lacak_pesanan: 6
+  - panduan_pembayaran: 5
+  - sla_layanan: 5
+  - sop_barang_kurang: 5
+  - sop_pengiriman: 5
+  - sop_refund: 5
+  - sop_retur_seni: 5
+  - sop_tukar_ukuran: 5
 
 Contoh awal 5 chunk pertama (periksa apakah ada kata yang terpotong):
-  "FAQ (FREQUENTLY ASKED QUESTIONS) PLATFORM BELICEPA..."
-  "siswa SD, SMP, SMA, dan SMK di seluruh Indonesia. ..."
-  "2. PERTANYAAN TENTANG PRODUK T: Apakah seragam bis..."
-  "tabel ukuran (size chart) dan panduan cara menguku..."
-  "metode pengiriman: Reguler 2-5 hari kerja, Kargo 5..."
+  "FAQ (FREQUENTLY ASKED QUESTIONS) PLATFORM SEKOLAHM..."
+  "kebutuhan siswa SD, SMP, SMA, dan SMK di seluruh I..."
+  "pesanan. 2. PERTANYAAN TENTANG PRODUK T: Apakah se..."
+  "dilengkapi tabel ukuran (size chart) dan panduan c..."
+  "J: Tergantung metode pengiriman: Reguler 2-5 hari ..."

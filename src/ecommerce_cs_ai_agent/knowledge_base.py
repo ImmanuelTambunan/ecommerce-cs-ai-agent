@@ -76,15 +76,20 @@ def _extract_title(raw_text: str, fallback_stem: str) -> str:
 
 # ---------- Fungsi utama -----------------------------------------------------
 
-def build_vector_store() -> None:
-    """Buat (atau refresh) koleksi ChromaDB persisten dari korpus dokumen."""
+def build_vector_store(persist_dir: pathlib.Path | None = None) -> None:
+    """Buat (atau refresh) koleksi ChromaDB persisten dari korpus dokumen.
+
+    ``persist_dir`` opsional: bila diisi, index disimpan di folder tersebut
+    (dipakai pengujian agar index dibangun ulang di folder sementara).
+    """
     from sentence_transformers import SentenceTransformer
     import chromadb
 
-    CHROMA_DB_DIR.mkdir(parents=True, exist_ok=True)
+    target_dir = pathlib.Path(persist_dir) if persist_dir else CHROMA_DB_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
 
     model = SentenceTransformer(EMBEDDING_MODEL)
-    client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
+    client = chromadb.PersistentClient(path=str(target_dir))
 
     existing = [c.name for c in client.list_collections()]
     if COLLECTION_NAME in existing:
@@ -139,7 +144,7 @@ def build_vector_store() -> None:
         total_chunks += len(potongan_list)
 
     print(f"[OK] Vector store berhasil dibangun: {total_chunks} chunk dari {len(documents)} dokumen.")
-    print(f"     Disimpan di: {CHROMA_DB_DIR}")
+    print(f"     Disimpan di: {target_dir}")
 
 
 if __name__ == "__main__":

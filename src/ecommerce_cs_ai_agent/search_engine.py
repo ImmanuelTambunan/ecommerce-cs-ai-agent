@@ -62,10 +62,24 @@ def _load_embeddings_model():
 
 
 def _load_chroma_collection():
+    """Memuat koleksi ChromaDB; membangunnya otomatis bila belum ada.
+
+    Folder ``data/chroma_db/`` tidak ikut di-commit (.gitignore), sehingga pada
+    hasil clone baru koleksi belum tersedia. Daripada gagal dengan
+    ``NotFoundError``, index dibangun sekali dari ``data/corpus/``.
+    """
     global _COLLECTION_CACHE
     if _COLLECTION_CACHE is None:
         import chromadb
         client = chromadb.PersistentClient(path=str(CHROMA_DB_DIR))
+        nama_koleksi = {getattr(c, "name", c) for c in client.list_collections()}
+        if COLLECTION_NAME not in nama_koleksi:
+            try:
+                from ecommerce_cs_ai_agent.knowledge_base import build_vector_store
+            except ImportError:
+                from knowledge_base import build_vector_store
+            print(f"[INFO] Koleksi '{COLLECTION_NAME}' belum ada, membangun index di {CHROMA_DB_DIR} ...")
+            build_vector_store(CHROMA_DB_DIR)
         _COLLECTION_CACHE = client.get_collection(name=COLLECTION_NAME)
     return _COLLECTION_CACHE
 

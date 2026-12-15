@@ -20,14 +20,18 @@ from ecommerce_cs_ai_agent.mcp_server import (
 from ecommerce_cs_ai_agent.rag_tool import SIMILARITY_THRESHOLD, cari_sop
 
 
+TANGGAL_UJI = date(2026, 12, 10)
+
+
 @pytest.fixture(autouse=True)
 def db_sementara(tmp_path, monkeypatch):
     """Setiap tes memakai salinan database simulasi sendiri agar data/sekolahmart.db tidak berubah."""
     db_tes = tmp_path / "sekolahmart_test.db"
-    init_database(db_tes)
+    # Tanggal acuan data dan "hari ini" milik server dibekukan pada tanggal yang sama
+    # agar aturan batas 14 hari retur deterministik.
+    init_database(db_tes, hari_ini=TANGGAL_UJI)
     monkeypatch.setattr(mcp_server, "DB_PATH", db_tes)
-    # Tanggal dibekukan agar aturan batas 14 hari retur tidak bergantung pada hari tes dijalankan
-    monkeypatch.setattr(mcp_server, "_hari_ini", lambda: date(2026, 12, 10))
+    monkeypatch.setattr(mcp_server, "_hari_ini", lambda: TANGGAL_UJI)
     return db_tes
 
 
@@ -68,7 +72,7 @@ def test_buat_pengajuan_retur_ditolak_jika_pesanan_belum_selesai():
 
 
 def test_buat_pengajuan_retur_ditolak_jika_melewati_14_hari():
-    # SM-1003 diterima 2026-11-15, sudah 25 hari pada 2026-12-10
+    # SM-1003 diterima 25 hari sebelum tanggal acuan (melewati batas 14 hari)
     hasil = buat_pengajuan_retur("SM-1003", "Resleting rusak")
     assert hasil["sukses"] is False
     assert "14 hari" in hasil["error"]
@@ -85,6 +89,47 @@ def test_buat_pengajuan_retur_ditolak_jika_ukuran_baru_tidak_ada_stok():
     hasil = buat_pengajuan_retur("SM-1002", "Kekecilan", "XXL")
     assert hasil["sukses"] is False
     assert "tidak tersedia" in hasil["error"]
+
+
+def test_data_simulasi_nama_produk_konsisten_dengan_katalog(db_sementara):
+    """Setiap item pesanan harus ada di katalog stok dengan nama & ukuran yang identik."""
+    conn = mcp_server.get_db_connection(db_sementara)
+    try:
+        yatim = conn.execute(
+            """
+            SELECT p.id_pesanan, p.item, p.ukuran FROM pesanan p
+            LEFT JOIN stok_produk s ON s.nama_produk = p.item AND s.ukuran = p.ukuran
+            WHERE s.kode_produk IS NULL
+            """
+        ).fetchall()
+        status = {r[0] for r in conn.execute("SELECT DISTINCT status FROM pesanan")}
+        jumlah_pesanan = conn.execute("SELECT COUNT(*) FROM pesanan").fetchone()[0]
+    finally:
+        conn.close()
+
+    assert [tuple(r) for r in yatim] == []
+    assert jumlah_pesanan >= 20
+    assert status == {"Menunggu Pembayaran", "Dikemas", "Dalam Pengiriman", "Selesai", "Dibatalkan"}
+
+
+def test_retur_sm1002_tetap_valid_kapan_pun_database_dibuat(tmp_path, monkeypatch):
+    """Regresi: tanggal data relatif terhadap hari ini, jadi skenario demo tidak kedaluwarsa."""
+    for acuan in (date(2026, 12, 25), date(2027, 6, 1)):
+        db = tmp_path / f"sm_{acuan}.db"
+        init_database(db, hari_ini=acuan)
+        monkeypatch.setattr(mcp_server, "DB_PATH", db)
+        monkeypatch.setattr(mcp_server, "_hari_ini", lambda a=acuan: a)
+        assert buat_pengajuan_retur("SM-1002", "Kekecilan", "XL")["sukses"] is True
+
+
+def test_database_dibuat_otomatis_jika_belum_ada(tmp_path, monkeypatch):
+    """Pada clone baru file .db belum ada; server harus membuatnya, bukan error 'no such table'."""
+    db_baru = tmp_path / "belum_ada" / "sekolahmart.db"
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_baru)
+    hasil = cek_status_pesanan("SM-1001")
+    assert db_baru.exists()
+    assert hasil["sukses"] is True
+    assert hasil["data"]["status"] == "Dalam Pengiriman"
 
 
 def test_cek_stok_menolak_wildcard():

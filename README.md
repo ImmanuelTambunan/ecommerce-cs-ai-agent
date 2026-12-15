@@ -35,6 +35,7 @@ Dalam operasional layanan pelanggannya, tim *customer service* menghadapi tiga k
 - [x] **Milestone 1 (T01)** — *Business Problem Framing*, Spesifikasi PEAS, & *Baseline Search* (UCS)
 - [x] **Milestone 2 (T02)** — *Constraint Satisfaction Problem (CSP) Solver* untuk Perutean Pesan Otomatis
 - [x] **Milestone 3 (T03)** — Korpus Pengetahuan Enterprise, *Word-Aware Contextual Chunking*, & *Hybrid Semantic Search* (ChromaDB + BM25)
+- [x] **Milestone 4 (T04)** — Orkestrasi Agen ReAct (Gemini) + *Tool Calling* via **FastMCP** (SQLite) + **RAG** ber-sitasi, dengan antarmuka **Gradio** (`app.py`)
 
 ---
 
@@ -90,7 +91,8 @@ ecommerce-cs-ai-agent/
 │   │   ├── sop_refund.txt
 │   │   ├── sop_retur_seni.txt
 │   │   └── sop_tukar_ukuran.txt
-│   └── chroma_db/                      # Database vektor persisten ChromaDB (di-generate otomatis)
+│   ├── chroma_db/                      # Database vektor ChromaDB (tidak di-commit; dibangun otomatis bila belum ada)
+│   └── sekolahmart.db                  # Database SQLite simulasi (tidak di-commit; dibuat otomatis oleh init_db.py)
 ├── docs/
 │   └── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1 (laporan T02 & T03 dikumpulkan di ECourse)
 ├── src/
@@ -105,11 +107,20 @@ ecommerce-cs-ai-agent/
 │       ├── eksperimen_chunk.py         # Milestone 3: Eksperimen justifikasi ukuran chunk (300/500/800)
 │       ├── benchmark.py                # Milestone 3: Benchmark 5 kueri standar (relevan, sinonim, ambigu, OOD)
 │       ├── benchmark_lanjutan.py       # Milestone 3: Benchmark 14 kueri (typo, pendek, OOD dekat) & kalibrasi threshold
-│       └── laporan_db.py               # Milestone 3: Rekap statistik korpus, chunk, & metadata DB
+│       ├── laporan_db.py               # Milestone 3: Rekap statistik korpus, chunk, & metadata DB
+│       ├── init_db.py                  # Milestone 4: Data simulasi SQLite (25 pesanan, 42 SKU, tanggal relatif)
+│       ├── mcp_server.py               # Milestone 4: Server FastMCP (cek_status_pesanan, cek_stok, buat_pengajuan_retur)
+│       ├── rag_tool.py                 # Milestone 4: Tool cari_sop (Hybrid Search + threshold 0.35 + sitasi)
+│       └── agent_core.py               # Milestone 4: Agen ReAct EduDeskAgent (Gemini + FastMCP Client)
 ├── tests/
+│   ├── conftest.py                     # Fixture: index ChromaDB dibangun di folder sementara (lulus di clone bersih)
 │   ├── test_solver.py                  # 5 unit test CSP Solver
 │   ├── test_chunking.py                # 7 unit test algoritma word-aware chunking
-│   └── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
+│   ├── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
+│   ├── test_milestone4.py              # 18 unit test MCP, aturan retur, data simulasi, RAG, & loop ReAct
+│   └── test_app.py                     # 3 unit test panel transparansi ReAct pada UI Gradio
+├── app.py                              # Milestone 4: Antarmuka chat Gradio EduDesk AI
+├── .env.example                        # Contoh konfigurasi GEMINI_API_KEY & GEMINI_MODEL
 ├── .gitignore
 ├── LICENSE
 ├── README.md
@@ -128,6 +139,10 @@ git clone https://github.com/ImmanuelTambunan/ecommerce-cs-ai-agent.git
 cd ecommerce-cs-ai-agent
 uv sync
 ```
+
+Untuk Milestone 4 (agen LLM), salin `.env.example` menjadi `.env` lalu isi `GEMINI_API_KEY`.
+Database vektor (`data/chroma_db/`) dan database SQLite simulasi (`data/sekolahmart.db`) **tidak perlu disiapkan manual**:
+keduanya dibangun otomatis saat pertama kali dibutuhkan.
 
 ---
 
@@ -248,9 +263,32 @@ uv run src/ecommerce_cs_ai_agent/search_engine.py "Bagaimana resep dan takaran m
 
 ---
 
+## Milestone 4 — Agen ReAct, FastMCP, & Antarmuka Gradio
+
+```bash
+# (opsional) reset data simulasi SQLite: 25 pesanan, 42 SKU, tanggal relatif terhadap hari ini
+uv run python -m ecommerce_cs_ai_agent.init_db
+
+# Agen via terminal (menampilkan jejak [Thought] -> [Action (MCP/RAG)] -> [Observation] -> [Final Answer])
+uv run python -m ecommerce_cs_ai_agent.agent_core
+
+# Antarmuka chat Gradio (data simulasi direset otomatis setiap aplikasi dijalankan)
+uv run python app.py
+```
+
+**Tentang data simulasi.** Data pesanan dan stok bersifat **sintetis** karena kelompok tidak memiliki akses ke sistem transaksi nyata.
+Data dirancang mencakup seluruh kasus yang diatur SOP: lima status pesanan (Menunggu Pembayaran, Dikemas, Dalam Pengiriman, Selesai, Dibatalkan),
+retur yang masih/sudah melewati batas 14 hari, stok habis, pembelian grosir, dan semua kategori produk di korpus.
+Seluruh nama produk pada tabel `pesanan` identik dengan katalog `stok_produk` (diverifikasi oleh unit test).
+
+Skenario kunci: `SM-1001` (Dalam Pengiriman, retur ditolak), `SM-1002` (Selesai 3 hari lalu, tukar ukuran L→XL valid),
+`SM-1003` (Selesai 25 hari lalu, retur ditolak karena lewat 14 hari).
+
+---
+
 ## Pengujian Otomatis (`pytest`)
 
-Menjalankan seluruh rangkaian pengujian unit untuk CSP Solver, algoritma *word-aware chunking*, persistensi ChromaDB, hybrid search, kueri typo/sinonim/ambigu, serta penolakan OOD:
+Menjalankan seluruh rangkaian pengujian unit untuk CSP Solver, algoritma *word-aware chunking*, persistensi ChromaDB, hybrid search, kueri typo/sinonim/ambigu, penolakan OOD, tool MCP & aturan retur, loop ReAct, serta UI:
 
 ```bash
 uv run pytest
@@ -258,11 +296,18 @@ uv run pytest
 
 *Hasil yang diharapkan:*
 ```text
-tests\test_chunking.py .......                                           [ 30%]
-tests\test_knowledge_base.py ...........                                 [ 78%]
+tests\test_app.py ...                                                    [  6%]
+tests\test_chunking.py .......                                           [ 22%]
+tests\test_knowledge_base.py ...........                                 [ 47%]
+tests\test_milestone4.py ..................                              [ 88%]
 tests\test_solver.py .....                                               [100%]
 
-============================= 23 passed =============================
+============================= 44 passed =============================
 ```
+
+Pengujian **tidak bergantung pada state lokal**: `tests/conftest.py` membangun index ChromaDB di folder sementara
+dari `data/corpus/`, dan setiap tes MCP memakai database SQLite sementara. Karena itu `pytest` lulus pada hasil *clone* bersih
+(diverifikasi tanpa `data/chroma_db/`, tanpa `data/sekolahmart.db`, dan tanpa `.env`).
+Pada eksekusi pertama, model embedding (`paraphrase-multilingual-MiniLM-L12-v2`) diunduh dari Hugging Face sehingga membutuhkan koneksi internet.
 
 *(Catatan: jika dijalankan di lingkungan tanpa koneksi internet setelah model terunduh sebelumnya, tambahkan `HF_HUB_OFFLINE=1` sebelum `uv run`.)*

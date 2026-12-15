@@ -1,4 +1,5 @@
 import inspect
+import json
 import os
 import time
 from typing import Any
@@ -7,6 +8,7 @@ import gradio as gr
 from dotenv import load_dotenv
 
 from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
+from ecommerce_cs_ai_agent.init_db import init_database
 
 load_dotenv()
 
@@ -18,7 +20,7 @@ MCP_TOOLS = [
 ]
 
 SAMPLE_PROMPTS = [
-    "Halo, cek pesanan BC-1002 dan syarat tukar ukuran ke XL serta stoknya.",
+    "Halo, cek pesanan SM-1002 dan syarat tukar ukuran ke XL serta stoknya.",
     "Bagaimana prosedur retur atau refund jika barang diterima tidak sesuai?",
     "Tolong cek status pesanan SALAH-99",
     "Bagaimana cara membuat kue bolu pandan yang empuk?",
@@ -195,6 +197,56 @@ def _extract_from_response(raw: Any) -> tuple[str, str, str, set[str]]:
     return final_text.strip(), trace_md, sources_md, active_tools
 
 
+def _ringkas_nilai(nilai: Any, batas: int = 220) -> str:
+    teks = json.dumps(nilai, ensure_ascii=False, default=str)
+    return teks if len(teks) <= batas else teks[:batas] + " …"
+
+
+def _trace_dari_agen(agent: Any) -> tuple[str, str, set[str]] | None:
+    """Menyusun panel transparansi dari jejak ReAct ASLI agen (`agent.last_trace`).
+
+    Mengembalikan (trace_md, sources_md, active_tools), atau None bila agen tidak
+    menyimpan jejak sehingga UI kembali ke ekstraksi berbasis teks jawaban.
+    """
+    langkah_list = getattr(agent, "last_trace", None)
+    if not langkah_list:
+        return None
+
+    baris_trace: list[str] = []
+    sumber: list[str] = []
+    tools: set[str] = set()
+
+    for langkah in langkah_list:
+        no = langkah.get("step")
+        if langkah.get("thought"):
+            baris_trace.append(f"**[Thought #{no}]** {langkah['thought']}")
+        for aksi in langkah.get("actions", []):
+            tools.add(aksi["tool"])
+            baris_trace.append(
+                f"**[Action #{no} ({aksi.get('protocol', '?')})]** "
+                f"`{aksi['tool']}({_ringkas_nilai(aksi.get('args', {}))})`"
+            )
+        for obs in langkah.get("observations", []):
+            hasil = obs.get("result")
+            baris_trace.append(f"**[Observation #{no}]** `{_ringkas_nilai(hasil)}`")
+            if obs.get("tool") == "cari_sop" and isinstance(hasil, dict):
+                for item in hasil.get("hasil", []):
+                    info = f"`{item.get('source_file', 'dokumen_sop')}` · chunk `#{item.get('chunk_index')}`"
+                    if item.get("score") is not None:
+                        info += f" · skor `{float(item['score']):.4f}`"
+                    sumber.append(info)
+        if langkah.get("final_answer"):
+            baris_trace.append(f"**[Final Answer #{no}]** Jawaban akhir disusun dari observasi di atas.")
+
+    trace_md = "\n\n".join(f"- {b}" for b in baris_trace)
+    sources_md = (
+        "\n".join(f"- {s}" for s in dict.fromkeys(sumber))
+        if sumber
+        else "Tidak ada dokumen SOP yang dirujuk pada giliran ini."
+    )
+    return trace_md, sources_md, tools
+
+
 def _invoke_agent(agent: Any, message: str, history: list[dict[str, str]]) -> Any:
     """Memanggil metode utama EduDeskAgent sesuai tanda tangan fungsi yang tersedia."""
     for method_name in ("chat", "run", "respond", "ask", "invoke"):
@@ -252,6 +304,9 @@ def stream_chat(
     try:
         raw_result = _invoke_agent(agent_state, msg, history[:-1])
         final_text, trace_md, sources_md, active_tools = _extract_from_response(raw_result)
+        trace_asli = _trace_dari_agen(agent_state)
+        if trace_asli is not None:
+            trace_md, sources_md, active_tools = trace_asli
         if not final_text:
             final_text = "Maaf, saya belum dapat menghasilkan jawaban untuk permintaan tersebut."
 
@@ -340,7 +395,7 @@ def build_app() -> gr.Blocks:
                     )
                     with gr.Row():
                         msg_input = gr.Textbox(
-                            placeholder="Ketik pertanyaan atau ID pesanan (misalnya: BC-1002)...",
+                            placeholder="Ketik pertanyaan atau ID pesanan (misalnya: SM-1002)...",
                             label="Pesan Pelanggan",
                             scale=6,
                         )
@@ -350,8 +405,8 @@ def build_app() -> gr.Blocks:
                     with gr.Row():
                         for sample in SAMPLE_PROMPTS:
                             short_label = (
-                                "Cek BC-1002 & Retur XL"
-                                if "BC-1002" in sample
+                                "Cek SM-1002 & Retur XL"
+                                if "SM-1002" in sample
                                 else "SOP Retur & Refund"
                                 if "retur atau refund" in sample
                                 else "Uji ID SALAH-99"
@@ -408,6 +463,9 @@ def build_app() -> gr.Blocks:
 
 
 if __name__ == "__main__":
+    # Data simulasi direset setiap aplikasi demo dijalankan: tanggal pesanan dihitung
+    # relatif dari hari ini dan pengajuan retur sesi sebelumnya dibersihkan.
+    init_database()
     app = build_app()
     soft_theme = gr.themes.Soft(
         primary_hue="teal",

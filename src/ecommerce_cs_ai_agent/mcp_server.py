@@ -10,6 +10,11 @@ from datetime import date
 from pathlib import Path
 from fastmcp import FastMCP
 
+try:
+    from ecommerce_cs_ai_agent.init_db import init_database
+except ImportError:
+    from init_db import init_database
+
 # Inisialisasi server MCP SekolahMart
 mcp = FastMCP("SekolahMart-Store-Tools")
 
@@ -26,8 +31,13 @@ def get_db_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
     DB_PATH dibaca saat fungsi dipanggil (bukan saat didefinisikan) agar
     pengujian dapat mengarahkan server ke database sementara.
+    Bila file database belum ada (mis. hasil clone baru, karena file .db tidak
+    di-commit), database simulasi dibuat otomatis lewat `init_database`.
     """
-    conn = sqlite3.connect(db_path or DB_PATH)
+    path = Path(db_path or DB_PATH)
+    if not path.exists():
+        init_database(path)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     return conn
 

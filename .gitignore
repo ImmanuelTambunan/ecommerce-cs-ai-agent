@@ -26,3 +26,6 @@ Thumbs.db
 
 # Vector database local persistence
 data/chroma_db/
+
+# Database SQLite simulasi (dibuat otomatis oleh init_db.py / mcp_server.py, tanggal relatif hari ini)
+data/sekolahmart.db
