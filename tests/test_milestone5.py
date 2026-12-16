@@ -223,7 +223,9 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert jejak_msg["metadata"]["status"] == "done" and "duration" in jejak_msg["metadata"]
     assert "Action 1" in jejak_msg["content"] and "Action 2" in jejak_msg["content"]
     assert "Final Answer" in jejak_msg["content"]
-    assert riwayat[2] == {"role": "assistant", "content": "Pesanan SM-1002 Selesai. Bisa ditukar maks 14 hari."}
+    # Kartu detail pesanan (data SQLite asli) tampil sebelum jawaban agen
+    assert "Detail Pesanan SM-1002" in riwayat[2]["content"] and "order-card" in riwayat[2]["content"]
+    assert riwayat[3] == {"role": "assistant", "content": "Pesanan SM-1002 Selesai. Bisa ditukar maks 14 hari."}
     assert "sop_tukar_ukuran.txt" in sumber and "src-card" in sumber
     assert "cek_status_pesanan" in alat and "Sukses" in alat
     assert len(jejak) == 3 and hitl["visible"] is False
@@ -327,3 +329,52 @@ def test_stream_gagal_tak_terduga_dialihkan_ke_non_stream():
         client=SimpleNamespace(models=_ModelsStreamRusak([])), verbose=False, retry_delays=(0, 0))))
     assert "dialihkan otomatis ke mode non-streaming" in riwayat[1]["content"]
     assert riwayat[-1]["content"] == "Jawaban mode biasa."
+
+
+def test_riwayat_membaca_isi_pesan_format_gradio_6():
+    # Gradio 6 mengirim isi pesan sebagai daftar bagian, bukan string
+    riwayat = [{"role": "user", "content": [{"type": "text", "text": "SM-1002"}]}]
+    assert app._pertanyaan(riwayat) == ["SM-1002"]
+    assert app.judul_sesi(riwayat) == "Pesanan SM-1002"
+    assert app.judul_sesi([{"role": "user", "content": "Bagaimana cara retur ukuran?"}]) == "Bagaimana cara retur ukuran?"
+    assert app.judul_sesi([]) == "Percakapan baru"
+
+
+def test_simpan_dan_muat_sesi_riwayat():
+    class _Agen:
+        last_trace = []
+        aksi_menunggu = None
+        model_name = "x"
+        jumlah_giliran = 1
+        _pesanan_terakhir = {"id_pesanan": "SM-1002", "item": "Celana Seragam SMP Biru", "ukuran": "L"}
+
+    agen = _Agen()
+    riwayat = [{"role": "user", "content": "Cek SM-1002"}, {"role": "assistant", "content": "Selesai."}]
+    daftar, aktif, radio, judul, saran, *_ = app.simpan_sesi(riwayat, agen, [], None)
+    assert aktif == "1" and len(daftar) == 1 and "Pesanan SM-1002" in judul
+    assert radio["choices"][0][1] == "1"
+    assert "ukuran XL" in saran[1]  # saran lanjutan mengikuti ukuran pesanan (L -> XL)
+
+    # giliran berikutnya memperbarui sesi yang sama, bukan membuat sesi baru
+    daftar, aktif, *_ = app.simpan_sesi(riwayat + [{"role": "user", "content": "lagi"}], agen, daftar, aktif)
+    assert len(daftar) == 1
+
+    hasil = app.muat_sesi("1", daftar)
+    assert hasil[0][-1]["content"] == "lagi" and hasil[1] is agen and hasil[2] == "1"
+
+
+def test_kartu_pesanan_aman_dan_lengkap():
+    kartu = app.render_kartu_pesanan(
+        {"id_pesanan": "SM-1002", "nama_pelanggan": "<b>Siti</b>", "item": "Celana", "ukuran": "L", "jumlah": 1,
+         "total_harga": 95000, "status": "Selesai", "tanggal_pesan": "2026-12-08", "tanggal_terima": None,
+         "kurir": "J&T Express", "no_resi": "JT1", "kota_tujuan": "Medan"}
+    )
+    assert "&lt;b&gt;Siti" in kartu and "<b>Siti" not in kartu
+    assert "Rp95.000" in kartu and "8 Desember 2026" in kartu and "Belum diterima" in kartu
+    assert 'class="oc-badge selesai"' in kartu
+
+
+def test_daftar_dokumen_sop_untuk_tab_sop():
+    dokumen = app.daftar_dokumen_sop()
+    assert len(dokumen) >= 10
+    assert any("SOP" in judul and berkas == "sop_tukar_ukuran.txt" for judul, _, berkas in dokumen)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import sqlite3
 import time
 from datetime import datetime
@@ -66,9 +67,10 @@ PESAN_PERSETUJUAN = "Ya, saya setuju. Silakan lanjutkan pengajuan tersebut."
 PESAN_PEMBATALAN = "Tidak, saya batalkan pengajuan tersebut."
 
 # ---------------------------------------------------------------------------
-# Tampilan (gaya "chatbot dashboard": rail navy, sidebar putih, area kerja lavender, aksen kuning)
+# Tampilan: tema maroon terang, tiga panel (sidebar · percakapan · transparansi)
 # ---------------------------------------------------------------------------
-NAVY = "#0e1f5b"
+MAROON = "#7a1131"
+
 # Desain dibuat untuk mode terang: paksa ?__theme=light walau sistem operasi memakai mode gelap
 JS_MODE_TERANG = """
 () => {
@@ -79,165 +81,384 @@ JS_MODE_TERANG = """
     }
 }
 """
-KUNING = "#fdd56a"
 
-# Ikon untuk kartu skenario di layar awal (urutannya mengikuti SKENARIO)
+# Ikon kartu skenario di layar awal (urutannya mengikuti SKENARIO)
 IKON_SKENARIO = ["📦", "📏", "📝", "💸", "⏰", "🔢", "🍰", "🛡️"]
 
-_SVG = {
-    "bot": '<svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5"/><circle cx="12" cy="3.5" r="1"/></svg>',
-    "chat": '<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>',
-    "doc": '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>',
-    "tool": '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3.5 17.3a1.8 1.8 0 0 0 2.6 2.6l5.8-5.8a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.4-.4-2.4z"/></svg>',
-    "help": '<svg viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-5l-2 3-2-3H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M10 8.5a2 2 0 1 1 2.5 1.9c-.4.1-.5.4-.5.8v.3M12 14h.01"/></svg>',
-    "lock": '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+# Contoh pertanyaan per tool untuk tab "Alat"
+CONTOH_ALAT: dict[str, str] = {
+    "cari_sop": "Apa syarat dan prosedur tukar ukuran seragam?",
+    "cek_status_pesanan": "Tolong cek status pesanan SM-1001.",
+    "cek_stok": "Apakah Celana Seragam SMP Biru ukuran XL masih ada stoknya?",
+    "buat_pengajuan_retur": "Tolong ajukan penukaran ukuran pesanan SM-1002 ke XL karena celananya kekecilan.",
 }
+
+URUTAN_UKURAN = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
+_BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus",
+          "September", "Oktober", "November", "Desember"]
+
+_IKON_LOGO = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
+    'stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01'
+    'M14.5 13h.01M9.5 16h5"/></svg>'
+)
+_IKON_GEMBOK = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">'
+    '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+)
 
 CSS = """
-:root { --navy: #0e1f5b; --kuning: #fdd56a; --lavender: #eaedf8; --garis: #e8ebf3; }
-body, .gradio-container {
-    background:
-        radial-gradient(circle at -4% -6%, var(--navy) 0 230px, transparent 231px),
-        radial-gradient(ellipse 420px 520px at 104% 92%, var(--kuning) 0 99%, transparent 100%),
-        #ffffff !important;
+:root {
+    --maroon: #7a1131; --maroon-tua: #5e0c25; --maroon-muda: #f8ecef; --latar: #faf6f6;
+    --garis: #efe4e6; --teks: #2a1b20; --redup: #8c7d81; --hijau: #0f8f63; --hijau-muda: #e3f6ee;
 }
-.gradio-container { max-width: 1480px !important; margin: 0 auto !important; padding: 26px 22px !important; }
+body, .gradio-container { background: var(--latar) !important; }
+.gradio-container { max-width: 100% !important; padding: 12px !important; color: var(--teks); }
 footer { display: none !important; }
 
-/* Bingkai aplikasi */
-#shell {
-    gap: 0 !important; flex-wrap: nowrap !important; background: #fff; border-radius: 28px; padding: 14px;
-    box-shadow: 0 24px 60px rgba(14, 31, 91, .16); min-height: calc(100vh - 60px);
-}
-#shell > .column { gap: 10px !important; }
+#shell { gap: 12px !important; flex-wrap: nowrap !important; align-items: stretch !important;
+         min-height: calc(100vh - 24px); }
+#shell > .column { background: #fff; border: 1px solid var(--garis); border-radius: 14px;
+                   padding: 14px !important; gap: 10px !important; justify-content: flex-start !important; }
+#shell > .column > * { flex: none !important; }
 #shell .block { background: transparent !important; border: none !important; box-shadow: none !important;
                 padding: 0 !important; min-height: 0 !important; }
 #shell .html-container { padding: 0 !important; }
 #shell .prose { color: inherit; }
-#sidebar > *, #inspector > *, #main > * { flex: none !important; }
-#inspector, #main { justify-content: flex-start !important; }
-#sidebar > .block:has(.spacer) { flex: 1 1 auto !important; }
 
-/* Rail ikon */
-#rail { background: var(--navy); border-radius: 16px 0 0 16px; padding: 16px 0 !important;
-        align-items: center; flex: 0 0 64px !important; min-width: 64px !important; }
-.rail { display: flex; flex-direction: column; align-items: center; gap: 22px; height: 100%; }
-.rail svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 1.7;
-            stroke-linecap: round; stroke-linejoin: round; }
-.rail .ikon { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; opacity: .8; }
-.rail .ikon.aktif { background: var(--kuning); opacity: 1; }
-.rail .ikon.aktif svg { stroke: var(--navy); }
-.rail .pemisah { flex: 1; }
+/* ---------- Sidebar ---------- */
+#sidebar { flex: 0 0 260px !important; min-width: 260px !important; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--maroon); color: #fff;
+               display: grid; place-items: center; flex: none; }
+.brand .logo svg { width: 20px; height: 20px; stroke: #fff !important; }
+.brand .nama { font-weight: 700; font-size: .95rem; color: var(--teks); line-height: 1.2; }
+.brand .sub { font-size: .74rem; color: var(--redup); }
+#sidebar .tabs { gap: 10px; }
+#sidebar .tab-wrapper, #sidebar [role="tablist"] { background: var(--maroon-muda); border-radius: 10px; padding: 3px;
+                                                   border: none !important; }
+#sidebar [role="tab"] { flex: 1 1 0 !important; justify-content: center !important; text-align: center; border-radius: 8px !important; font-size: .8rem !important; color: var(--redup) !important;
+                        border: none !important; padding: 6px 0 !important; }
+#sidebar [role="tab"][aria-selected="true"] { background: #fff !important; color: var(--teks) !important; font-weight: 600;
+                                              box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+#sidebar [role="tab"][aria-selected="true"]::after { display: none !important; }
+#sidebar .tabitem { padding: 8px 0 0 !important; border: none !important; background: transparent !important;
+                    max-height: calc(100vh - 300px); overflow-y: auto; overflow-x: hidden; }
+#new-chat { background: var(--maroon) !important; color: #fff !important; border: none !important; border-radius: 10px !important;
+            font-weight: 600 !important; padding: 9px !important; box-shadow: none !important; font-size: .85rem !important; }
+#new-chat:hover { background: var(--maroon-tua) !important; }
+.label-kecil { font-size: .74rem; color: var(--redup); font-weight: 600; margin: 4px 2px 0; }
+#riwayat .wrap { display: flex !important; flex-direction: column !important; gap: 2px !important; }
+#riwayat label { display: block !important; width: 100% !important; background: transparent !important; border: 1px solid transparent !important;
+                 border-radius: 10px !important; padding: 8px 10px !important; margin: 0 !important; cursor: pointer;
+                 white-space: pre-line; font-size: .8rem !important; line-height: 1.45; color: var(--teks) !important;
+                 box-shadow: none !important; }
+#riwayat label span { overflow: hidden; text-overflow: ellipsis; margin-left: 0 !important; padding-left: 0 !important; }
+#riwayat label span::first-line { font-weight: 500; }
+#riwayat label:hover { background: var(--latar) !important; }
+#riwayat label.selected, #riwayat label:has(input:checked) { background: #fff !important; border-color: var(--garis) !important;
+                                                            box-shadow: 0 1px 4px rgba(0,0,0,.05) !important; }
+#riwayat input[type="radio"] { display: none !important; }
+.kosong { font-size: .78rem; color: var(--redup); line-height: 1.5; padding: 4px 2px; }
+.daftar-btn { width: 100% !important; min-width: 0 !important; max-width: 100% !important; overflow-wrap: anywhere;
+              justify-content: flex-start !important; text-align: left !important; background: #fff !important;
+              border: 1px solid var(--garis) !important; border-radius: 10px !important; padding: 8px 10px !important;
+              font-size: .78rem !important; font-weight: 500 !important; color: var(--teks) !important; box-shadow: none !important;
+              white-space: pre-line !important; line-height: 1.4 !important; }
+.daftar-btn:hover { border-color: var(--maroon) !important; background: var(--maroon-muda) !important; }
+.infra { border: 1px solid var(--garis); border-radius: 12px; padding: 10px 12px; font-size: .76rem; }
+.infra .kepala { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+.infra .aktif { color: var(--hijau); font-weight: 600; }
+.infra .aktif.off { color: #c0392b; }
+.infra .baris { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.infra .baris span:first-child { color: var(--redup); }
+.infra .baris span:last-child { font-weight: 600; text-align: right; }
+.infra .baris.off span:last-child { color: #c0392b; }
+.status-bar { display: none; }
 
-/* Sidebar */
-#sidebar { background: #fff; padding: 18px 14px !important; border-right: 1px solid var(--garis);
-           flex: 0 0 255px !important; min-width: 255px !important; }
-#new-chat { background: var(--kuning) !important; color: var(--navy) !important; border: none !important;
-            border-radius: 999px !important; font-weight: 600 !important; box-shadow: none !important;
-            padding: 12px 18px !important; justify-content: flex-start !important; }
-#new-chat:hover { filter: brightness(.96); }
-.side-title { font-weight: 700; color: var(--navy); font-size: 1.02rem; margin: 10px 4px 4px; }
-.hist { display: flex; flex-direction: column; }
-.hist-item { display: flex; align-items: center; gap: 10px; padding: 10px 4px; border-bottom: 1px solid var(--garis);
-             font-size: .82rem; color: #1e2a55; font-weight: 500; }
-.hist-item .bubble { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--lavender);
-                     display: grid; place-items: center; }
-.hist-item .bubble svg { width: 15px; height: 15px; fill: none; stroke: var(--navy); stroke-width: 1.8;
-                         stroke-linecap: round; stroke-linejoin: round; }
-.hist-item .teks { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hist-kosong { font-size: .8rem; color: #8a93b0; padding: 6px 4px; line-height: 1.5; }
-#sidebar .spacer { flex: 1 1 auto; }
-
-/* Kartu agen (pengganti kartu profil) */
-.agent-card { background: var(--navy); color: #fff; border-radius: 18px; padding: 16px 14px; margin-top: 18px; }
-.agent-card .kepala { display: flex; align-items: center; gap: 10px; }
-.agent-card .avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--kuning); color: var(--navy);
-                      display: grid; place-items: center; font-weight: 800; border: 2px solid #fff; }
-.agent-card .nama { font-weight: 700; font-size: .92rem; color: #fff !important; }
-.agent-card .sub { font-size: .74rem; color: #c9d0ea !important; }
-.agent-card .status-bar { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; }
-.agent-card .chip { display: block; line-height: 1.45; font-size: .72rem; padding: 6px 10px;
-                    border-radius: 10px; background: rgba(255,255,255,.12); color: #e6e9f5; }
-.agent-card .chip b { color: #fff; margin-right: 2px; }
-.chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #34d399;
-             margin-right: 6px; }
-.chip.off .dot { background: #f87171; }
-
-/* Area kerja utama */
-#main { background: var(--lavender); padding: 16px 26px 20px !important; position: relative; }
-#main .block, #inspector .block { background: transparent; border: none; box-shadow: none; }
-.topbar { display: flex; justify-content: flex-end; }
-.model-pill { display: inline-flex; align-items: center; gap: 8px; background: #fff; border-radius: 999px;
-              padding: 9px 16px; font-size: .8rem; font-weight: 600; color: var(--navy);
-              box-shadow: 0 4px 14px rgba(14,31,91,.08); }
-.model-pill svg { width: 15px; height: 15px; fill: none; stroke: var(--navy); stroke-width: 2; }
-.hero-title { text-align: center; font-size: 1.9rem; font-weight: 700; color: #b3bbd6; margin: 18px 0 2px; }
-.hero-title span { color: var(--navy); }
-.hero-sub { text-align: center; color: #7f89aa; font-size: .9rem; margin-bottom: 14px; }
-#card-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px !important; }
-.s-card { display: block !important; text-align: center !important; padding: 18px 12px !important;
-          background: #f4f6fc !important; border: 1px solid #fff !important; border-radius: 16px !important;
-          min-height: 104px; white-space: pre-line !important; line-height: 1.5 !important; color: #4b5576 !important;
-          font-weight: 500 !important; font-size: .84rem !important; box-shadow: none !important;
-          transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }
-.s-card::first-line { font-size: 1.85rem; line-height: 2.4; }
-.s-card:hover { background: #fff !important; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(14,31,91,.10) !important; }
-#chat-wrap .chatbot, #chat-wrap .block { background: transparent !important; border: none !important; }
-
-/* Kolom input berbentuk pill */
-#composer { background: var(--navy); border-radius: 999px; padding: 6px 6px 6px 6px !important; gap: 6px !important;
-            align-items: center !important; flex-wrap: nowrap !important; margin-top: 8px;
-            box-shadow: 0 10px 26px rgba(14,31,91,.22); }
-#composer textarea { background: #fff !important; border-radius: 999px !important; border: none !important;
-                     padding: 12px 22px !important; font-size: .95rem !important; box-shadow: none !important; }
+/* ---------- Panel percakapan ---------- */
+#main { flex: 1 1 auto !important; min-width: 420px; padding: 0 !important; overflow: hidden; }
+#topbar { padding: 10px 14px !important; border-bottom: 1px solid var(--garis); align-items: center !important;
+          flex-wrap: nowrap !important; gap: 8px !important; }
+.judul-sesi { font-weight: 700; font-size: .95rem; color: var(--teks); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--garis); border-radius: 999px;
+              padding: 5px 12px; font-size: .74rem; font-weight: 600; white-space: nowrap; }
+.model-pill svg { width: 13px; height: 13px; }
+.ikon-btn { min-width: 34px !important; max-width: 34px !important; height: 34px !important; padding: 0 !important;
+            border-radius: 8px !important; border: 1px solid var(--garis) !important; background: #fff !important;
+            color: var(--teks) !important; box-shadow: none !important; font-size: .95rem !important; flex: none !important; }
+.ikon-btn:hover { background: var(--maroon-muda) !important; }
+#isi { padding: 0 18px !important; gap: 8px !important; flex: 1 1 auto !important; }
+.hero-title { text-align: center; font-size: 1.55rem; font-weight: 700; color: var(--teks); margin: 34px 0 4px; }
+.hero-title span { color: var(--maroon); }
+.hero-sub { text-align: center; color: var(--redup); font-size: .86rem; margin-bottom: 14px; }
+#card-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px !important; }
+.s-card { display: block !important; background: #fff !important; border: 1px solid var(--garis) !important; border-radius: 12px !important;
+          min-height: 96px; white-space: pre-line !important; line-height: 1.45 !important; color: var(--teks) !important;
+          font-weight: 500 !important; font-size: .8rem !important; box-shadow: none !important; padding: 14px 10px !important;
+          transition: border-color .15s, transform .15s; }
+.s-card::first-line { font-size: 1.6rem; line-height: 2.2; }
+.s-card:hover { border-color: var(--maroon) !important; transform: translateY(-2px); }
+#chatbot { border: none !important; }
+#chatbot .message-row, #chatbot .message-wrap { font-size: .9rem; }
+#chatbot .user .message, #chatbot .message.user { background: var(--maroon-muda) !important; border: 1px solid #f0dbe0 !important;
+                                                   color: var(--teks) !important; }
+#chatbot .bot .message, #chatbot .message.bot { background: transparent !important; border: none !important; }
+#saran { gap: 8px !important; flex-wrap: wrap !important; padding-left: 52px; justify-content: flex-start !important; }
+.chip-btn { border: 1px solid var(--garis) !important; background: #fff !important; border-radius: 8px !important;
+            font-size: .76rem !important; font-weight: 500 !important; padding: 5px 12px !important; color: var(--teks) !important;
+            box-shadow: none !important; flex: none !important; min-width: 0 !important; }
+.chip-btn:hover { border-color: var(--maroon) !important; color: var(--maroon) !important; }
+.hitl-box { border: 1.5px solid #e6a23c !important; border-radius: 12px !important; background: #fffaf0 !important; padding: 6px 12px; }
+#composer-wrap { padding: 8px 18px 12px !important; gap: 4px !important; }
+#composer { border: 1px solid var(--garis); border-radius: 12px; padding: 6px !important; gap: 6px !important;
+            align-items: center !important; flex-wrap: nowrap !important; background: #fff; }
+#composer textarea { border: none !important; box-shadow: none !important; background: transparent !important;
+                     font-size: .9rem !important; padding: 8px 10px !important; }
 #composer .block, #composer label { background: transparent !important; border: none !important; padding: 0 !important; }
-#send-btn, #stop-btn { border-radius: 50% !important; width: 46px !important; height: 46px !important;
-                       min-width: 46px !important; max-width: 46px !important; padding: 0 !important; flex: none !important;
-                       border: none !important; box-shadow: none !important; font-size: 1.15rem !important; }
-#send-btn { background: var(--kuning) !important; color: var(--navy) !important; }
-#stop-btn { background: rgba(255,255,255,.14) !important; color: #fff !important; font-size: .9rem !important; }
-.sesi-info { font-size: .76rem; color: #7f89aa; text-align: center; }
-.sesi-info p { margin: 4px 0 0 !important; }
-.hitl-box { border: 2px solid #f59e0b !important; border-radius: 16px !important; background: #fffaf0 !important; padding: 6px 10px; }
+#send-btn, #stop-btn { width: 34px !important; height: 34px !important; min-width: 34px !important; max-width: 34px !important;
+                       padding: 0 !important; flex: none !important; border-radius: 8px !important; box-shadow: none !important; }
+#send-btn { background: var(--maroon) !important; color: #fff !important; border: none !important; }
+#send-btn:hover { background: var(--maroon-tua) !important; }
+#stop-btn { background: #fff !important; color: var(--maroon) !important; border: 1px solid var(--garis) !important; font-size: .7rem !important; }
+.sesi-info, .sesi-info p { font-size: .72rem !important; color: var(--redup) !important; text-align: center; margin: 0 !important; }
+.sesi-info code { font-size: .7rem; }
 
-/* Panel transparansi (kanan) */
-#inspector { background: #fff; padding: 18px 16px !important; border-radius: 0 16px 16px 0;
-             flex: 0 0 330px !important; min-width: 330px !important; border-left: 1px solid var(--garis); }
-.panel-title { font-weight: 700; font-size: .98rem; color: var(--navy); margin: 2px 0 2px; }
-.muted { color: #7f89aa; font-size: .8rem; }
-.tool-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin-bottom: 7px;
-            border-radius: 12px; background: #f4f6fc; }
-.tool-row .dot { width: 10px; height: 10px; border-radius: 50%; background: #a3acc8; flex: none; }
-.tool-row.berjalan .dot { background: #3b82f6; animation: denyut 1s infinite; }
-.tool-row.sukses .dot { background: #10b981; }
-.tool-row.gagal .dot { background: #ef4444; }
-.tool-row.menunggu .dot { background: #f59e0b; animation: denyut 1s infinite; }
+/* ---------- Kartu detail pesanan (di dalam chat) ---------- */
+.order-card { border: 1px solid var(--garis); border-radius: 12px; padding: 14px 16px; background: #fff; max-width: 560px; }
+.oc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+           padding-bottom: 10px; border-bottom: 1px solid var(--garis); }
+.oc-title { font-weight: 700; font-size: .95rem; }
+.oc-sub { font-size: .78rem; color: var(--redup); }
+.oc-badge { font-size: .72rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+            background: #eef0f4; color: #4a5568; }
+.oc-badge.selesai { background: var(--hijau-muda); color: var(--hijau); }
+.oc-badge.dalam-pengiriman, .oc-badge.dikirim { background: #e7f0fd; color: #1d5fbf; }
+.oc-badge.diproses, .oc-badge.menunggu-pembayaran { background: #fdf3e1; color: #a76b06; }
+.oc-badge.dibatalkan { background: #fde8e8; color: #b42318; }
+.oc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; padding-top: 10px; }
+.oc-grid .lbl { font-size: .72rem; color: var(--redup); }
+.oc-grid .val { font-size: .84rem; }
+.oc-grid .val.harga { color: var(--maroon); font-weight: 700; }
+.oc-grid code { font-size: .74rem; border: 1px solid var(--garis); border-radius: 6px; padding: 1px 6px; background: var(--latar); }
+.oc-foot { margin-top: 10px; font-size: .72rem; color: #0d7a73; font-weight: 600; }
+
+/* ---------- Panel transparansi ---------- */
+#inspector { flex: 0 0 300px !important; min-width: 300px !important; }
+.panel-title { font-weight: 700; font-size: .84rem; color: var(--teks); margin: 2px 0 0; }
+.muted { color: var(--redup); font-size: .76rem; }
+.kotak { border: 1px solid var(--garis); border-radius: 10px; padding: 10px 12px; }
+.tool-row { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; margin-bottom: 7px;
+            border-radius: 10px; border: 1px solid var(--garis); background: #fff; }
+.tool-row .dot { width: 8px; height: 8px; border-radius: 50%; background: #c9bcc0; flex: none; margin-top: 6px; }
+.tool-row.berjalan { border-color: #8db4f0; } .tool-row.berjalan .dot { background: #3b82f6; animation: denyut 1s infinite; }
+.tool-row.sukses { border-color: #7cc7b0; background: #f6fcf9; } .tool-row.sukses .dot { background: var(--hijau); }
+.tool-row.gagal { border-color: #f0a8a8; } .tool-row.gagal .dot { background: #d64545; }
+.tool-row.menunggu { border-color: #e6a23c; } .tool-row.menunggu .dot { background: #e6a23c; animation: denyut 1s infinite; }
 .tool-row .nama { flex: 1; min-width: 0; }
-.tool-row .nama code { font-size: .78rem; background: none; padding: 0; color: var(--navy); font-weight: 600; }
-.tool-row .desk { font-size: .72rem; color: #7f89aa; }
-.proto { font-size: .64rem; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-left: 5px;
-         background: var(--kuning); color: var(--navy); }
-.proto.rag { background: var(--navy); color: #fff; }
-.status-label { font-size: .7rem; font-weight: 600; white-space: nowrap; color: #4b5576; }
+.tool-row .nama code { font-size: .76rem; background: none; padding: 0; font-weight: 600; color: var(--teks); }
+.tool-row .desk { font-size: .72rem; color: var(--redup); }
+.proto { font-size: .62rem; font-weight: 700; padding: 1px 6px; border-radius: 5px; margin-left: 5px;
+         background: var(--maroon-muda); color: var(--maroon); }
+.proto.rag { background: #f1eef0; color: #5b4a50; }
+.status-label { font-size: .68rem; font-weight: 600; color: var(--redup); text-align: right; flex: none;
+                max-width: 92px; }
+.tool-row .nama code { overflow-wrap: anywhere; }
+.tool-row.sukses .status-label { color: var(--hijau); }
 @keyframes denyut { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
-.src-card { border-radius: 12px; margin-bottom: 8px; background: #f4f6fc; overflow: hidden; }
-.src-card summary { cursor: pointer; padding: 10px 12px; list-style: none; font-size: .84rem; color: #1e2a55; }
+.src-card { border: 1px solid var(--garis); border-radius: 10px; margin-bottom: 7px; overflow: hidden; }
+.src-card summary { cursor: pointer; padding: 9px 11px; list-style: none; font-size: .8rem; }
 .src-card summary::-webkit-details-marker { display: none; }
-.src-card summary:hover { background: #edf0fa; }
-.src-no { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; font-size: .74rem;
-          border-radius: 6px; background: var(--navy); color: #fff; margin-right: 6px; }
-.src-meta { font-size: .72rem; color: #7f89aa; margin-top: 4px; }
-.skor { display: inline-block; width: 60px; height: 6px; border-radius: 3px; background: #dde2f0;
+.src-card summary:hover { background: var(--latar); }
+.src-no { display: inline-block; min-width: 20px; text-align: center; font-weight: 700; font-size: .7rem;
+          border-radius: 5px; background: var(--maroon); color: #fff; margin-right: 6px; }
+.src-meta { font-size: .7rem; color: var(--redup); margin-top: 4px; }
+.skor { display: inline-block; width: 54px; height: 5px; border-radius: 3px; background: #eee3e6;
         vertical-align: middle; margin: 0 4px; overflow: hidden; }
-.skor > span { display: block; height: 100%; background: linear-gradient(90deg, var(--navy), #4f6bd8); }
-.src-body { padding: 6px 12px 12px; font-size: .8rem; line-height: 1.55; color: #3b4566; border-top: 1px dashed #d6dbea; }
+.skor > span { display: block; height: 100%; background: var(--maroon); }
+.src-body { padding: 6px 11px 11px; font-size: .78rem; line-height: 1.55; border-top: 1px dashed var(--garis); }
+#inspector .spacer { flex: 1 1 auto !important; }
+#inspector > .block:has(.spacer) { flex: 1 1 auto !important; }
+#jejak-acc { border: 1px solid var(--garis) !important; border-radius: 10px !important; }
+#jejak-acc .label-wrap { font-size: .78rem !important; padding: 8px 10px !important; }
 
 @media (max-width: 1100px) {
     #shell { flex-wrap: wrap !important; }
-    #rail { display: none !important; }
-    #sidebar, #inspector { flex: 1 1 100% !important; border: none; border-radius: 16px; }
+    #sidebar, #inspector { flex: 1 1 100% !important; }
 }
 """
+
+
+# ---------------------------------------------------------------------------
+# Komponen tampilan (fungsi murni, mudah diuji)
+# ---------------------------------------------------------------------------
+def _teks_konten(konten: Any) -> str:
+    """Ambil teks polos dari isi pesan Gradio (string, atau daftar bagian {'type':'text','text':...})."""
+    if isinstance(konten, str):
+        return konten
+    if isinstance(konten, dict):
+        return str(konten.get("text") or konten.get("value") or "")
+    if isinstance(konten, (list, tuple)):
+        return " ".join(_teks_konten(k) for k in konten).strip()
+    return "" if konten is None else str(konten)
+
+
+def _pertanyaan(riwayat: list[dict] | None) -> list[str]:
+    return [
+        _teks_konten(m.get("content")) for m in (riwayat or []) if isinstance(m, dict) and m.get("role") == "user"
+    ]
+
+
+def _format_tanggal(nilai: Any) -> str:
+    try:
+        tgl = datetime.fromisoformat(str(nilai)[:10])
+        return f"{tgl.day} {_BULAN[tgl.month - 1]} {tgl.year}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _format_rupiah(nilai: Any) -> str:
+    try:
+        return "Rp" + f"{int(nilai):,}".replace(",", ".")
+    except (TypeError, ValueError):
+        return "—"
+
+
+def render_kartu_pesanan(data: dict[str, Any]) -> str:
+    """Kartu detail pesanan dari hasil cek_status_pesanan (data asli SQLite, bukan hasil tulisan LLM)."""
+    e = lambda v: html.escape(str(v if v not in (None, "") else "—"))  # noqa: E731
+    status = str(data.get("status") or "-")
+    kelas = status.lower().replace(" ", "-")
+    ikon = "✓ " if kelas == "selesai" else ""
+    resi = f' <code>{e(data.get("no_resi"))}</code>' if data.get("no_resi") else ""
+    sel = [
+        ("Produk", e(data.get("item")), ""),
+        ("Ukuran &amp; Jumlah", f"Ukuran {e(data.get('ukuran'))} ({e(data.get('jumlah'))} pcs)", ""),
+        ("Tanggal Pesan", _format_tanggal(data.get("tanggal_pesan")), ""),
+        ("Tanggal Terima", _format_tanggal(data.get("tanggal_terima")) if data.get("tanggal_terima") else "Belum diterima", ""),
+        ("Kurir &amp; No. Resi", f"{e(data.get('kurir'))}{resi}", ""),
+        ("Total Harga", _format_rupiah(data.get("total_harga")), " harga"),
+    ]
+    grid = "".join(f'<div><div class="lbl">{l}</div><div class="val{k}">{v}</div></div>' for l, v, k in sel)
+    return (
+        f'<div class="order-card"><div class="oc-head"><div><div class="oc-title">Detail Pesanan {e(data.get("id_pesanan"))}'
+        f'</div><div class="oc-sub">{e(data.get("nama_pelanggan"))} · {e(data.get("kota_tujuan"))}</div></div>'
+        f'<span class="oc-badge {html.escape(kelas)}">{ikon}{html.escape(status)}</span></div>'
+        f'<div class="oc-grid">{grid}</div>'
+        '<div class="oc-foot">🛡️ Terverifikasi dari database SQLite melalui MCP</div></div>'
+    )
+
+
+def render_infra(status: dict[str, tuple[bool, str]] | None) -> str:
+    """Kotak 'Infrastruktur Agen' di dasar sidebar."""
+    status = status or {}
+    semua_siap = bool(status) and all(siap for siap, _ in status.values())
+    label = {"LLM": "LLM", "Database": "SQLite", "Knowledge Base": "ChromaDB", "MCP Server": "MCP"}
+    baris = []
+    for nama, (siap, ket) in status.items():
+        ringkas = ket.split(" · ", 1)[-1] if nama != "LLM" else ket
+        baris.append(
+            f'<div class="baris{"" if siap else " off"}"><span>{html.escape(label.get(nama, nama))}</span>'
+            f"<span>{html.escape(ringkas)}</span></div>"
+        )
+    kondisi = "● Aktif" if semua_siap else "● Bermasalah"
+    return (
+        f'<div class="infra"><div class="kepala"><span>Infrastruktur Agen</span>'
+        f'<span class="aktif{"" if semua_siap else " off"}">{kondisi}</span></div>{"".join(baris)}</div>'
+    )
+
+
+def _label_waktu(waktu: datetime) -> str:
+    hari = (datetime.now().date() - waktu.date()).days
+    if hari == 0:
+        return f"Hari ini, {waktu:%H:%M}"
+    if hari == 1:
+        return f"Kemarin, {waktu:%H:%M}"
+    return f"{waktu.day} {_BULAN[waktu.month - 1][:3]}, {waktu:%H:%M}"
+
+
+def judul_sesi(riwayat: list[dict] | None) -> str:
+    """Judul percakapan: 'Pesanan SM-xxxx' bila menyebut ID pesanan, selain itu potongan pertanyaan pertama."""
+    pertanyaan = _pertanyaan(riwayat)
+    if not pertanyaan:
+        return "Percakapan baru"
+    cocok = re.search(r"\bSM-\d{4}\b", pertanyaan[0], flags=re.IGNORECASE)
+    if cocok:
+        return f"Pesanan {cocok.group(0).upper()}"
+    teks = " ".join(pertanyaan[0].split())
+    return teks if len(teks) <= 42 else teks[:40].rstrip() + "…"
+
+
+def pilihan_riwayat(daftar: list[dict]) -> list[tuple[str, str]]:
+    return [(f"{s['judul']}\n{_label_waktu(s['waktu'])}", str(s["id"])) for s in daftar]
+
+
+def render_judul(judul: str) -> str:
+    return f'<div class="judul-sesi">{html.escape(judul)}</div>'
+
+
+def hitung_saran(agen: Any) -> list[str]:
+    """Tiga saran pertanyaan lanjutan sesuai konteks giliran terakhir."""
+    data = getattr(agen, "_pesanan_terakhir", None) if agen is not None else None
+    if not data:
+        return [
+            "Tolong cek status pesanan SM-1001.",
+            "Apa syarat dan prosedur tukar ukuran seragam?",
+            "Bagaimana prosedur refund jika barang tidak sesuai?",
+        ]
+    id_pesanan, item, ukuran = data.get("id_pesanan"), data.get("item"), str(data.get("ukuran") or "")
+    if ukuran.upper() in URUTAN_UKURAN[:-1]:
+        berikut = URUTAN_UKURAN[URUTAN_UKURAN.index(ukuran.upper()) + 1]
+        stok = f"Apakah {item} ukuran {berikut} masih ada stoknya?"
+    else:
+        stok = f"Apakah {item} masih ada stoknya?"
+    return [
+        f"Saya ingin mengajukan retur / tukar ukuran untuk pesanan {id_pesanan}.",
+        stok,
+        "Apa syarat dan prosedur retur barang?",
+    ]
+
+
+def _label_saran(teks: str) -> str:
+    if teks.startswith("Saya ingin mengajukan"):
+        return "Ajukan retur / tukar ukuran"
+    cocok = re.search(r"ukuran (\S+) masih", teks)
+    if cocok:
+        return f"Cek stok ukuran {cocok.group(1)}"
+    if "retur barang" in teks:
+        return "Cari SOP retur"
+    if "SM-1001" in teks:
+        return "Cek status pesanan"
+    if "tukar ukuran" in teks:
+        return "Syarat tukar ukuran"
+    if "refund" in teks:
+        return "Prosedur refund"
+    return teks[:28]
+
+
+def daftar_dokumen_sop() -> list[tuple[str, str, str]]:
+    """(judul rapi, kategori, nama berkas) untuk tiap dokumen di knowledge base."""
+    from ecommerce_cs_ai_agent import knowledge_base as kb
+
+    hasil = []
+    for path in sorted(kb.CORPUS_DIR.glob("*.txt")):
+        try:
+            judul = kb._extract_title(path.read_text(encoding="utf-8"), path.stem)
+        except OSError:
+            continue
+        rapi = judul.title()
+        for kata in ("Sop", "Sla", "Faq"):
+            rapi = re.sub(rf"\b{kata}\b", kata.upper(), rapi)
+        rapi = re.sub(r"\bDan\b", "dan", rapi)
+        rapi = re.sub(r"\s*\(Frequently Asked Questions\)|\s*Platform Sekolahmart", "", rapi).strip()
+        hasil.append((rapi, kb.KATEGORI.get(path.stem, "Umum"), path.name))
+    return hasil
+
+
+def tampilkan_chat(pesan: str, riwayat: list[dict] | None):
+    """Saat pesan pertama dikirim: layar sambutan disembunyikan, ruang chat ditampilkan."""
+    mulai = bool((pesan or "").strip()) or bool(riwayat)
+    return gr.update(visible=not mulai), gr.update(visible=mulai)
 
 
 # ---------------------------------------------------------------------------
@@ -303,44 +524,6 @@ def render_status_sistem(status: dict[str, tuple[bool, str]]) -> str:
             f"&nbsp;{html.escape(ket)}</span>"
         )
     return f'<div class="status-bar">{"".join(chips)}</div>'
-
-
-def render_kartu_agen(status: dict[str, tuple[bool, str]] | None) -> str:
-    """Kartu navy di dasar sidebar: identitas agen + status tiap subsistem."""
-    return (
-        '<div class="agent-card"><div class="kepala"><div class="avatar">AI</div><div>'
-        '<div class="nama">EduDesk AI</div><div class="sub">CS Copilot · SekolahMart</div></div></div>'
-        f"{render_status_sistem(status or {})}</div>"
-    )
-
-
-def render_riwayat(riwayat: list[dict] | None) -> str:
-    """Daftar pertanyaan pelanggan pada sesi ini (gaya 'conversation history')."""
-    pertanyaan = [
-        str(m.get("content") or "") for m in (riwayat or []) if isinstance(m, dict) and m.get("role") == "user"
-    ]
-    if not pertanyaan:
-        return '<div class="hist-kosong">Belum ada percakapan. Pilih skenario atau ketik pertanyaan untuk memulai.</div>'
-    baris = [
-        f'<div class="hist-item" title="{html.escape(p)}"><span class="bubble">{_SVG["chat"]}</span>'
-        f'<span class="teks">{html.escape(p)}</span></div>'
-        for p in reversed(pertanyaan[-8:])
-    ]
-    return f'<div class="hist">{"".join(baris)}</div>'
-
-
-def render_rail() -> str:
-    """Rail ikon navy di sisi kiri (penanda bagian dashboard)."""
-    ikon = [("bot", "EduDesk AI", ""), ("chat", "Percakapan", " aktif"), ("doc", "Dokumen SOP", ""),
-            ("tool", "Alat MCP & RAG", "")]
-    isi = "".join(f'<div class="ikon{k}" title="{t}">{_SVG[n]}</div>' for n, t, k in ikon)
-    return f'<div class="rail">{isi}<div class="pemisah"></div><div class="ikon" title="Bantuan">{_SVG["help"]}</div></div>'
-
-
-def tampilkan_chat(pesan: str, riwayat: list[dict] | None):
-    """Saat pesan pertama dikirim: layar sambutan disembunyikan, ruang chat ditampilkan."""
-    mulai = bool((pesan or "").strip()) or bool(riwayat)
-    return gr.update(visible=not mulai), gr.update(visible=mulai)
 
 
 # ---------------------------------------------------------------------------
@@ -447,11 +630,11 @@ def render_hitl(aksi: dict[str, Any] | None) -> str:
 
 def render_sesi(agen: Any) -> str:
     if agen is None:
-        return "**Sesi:** belum dimulai · Memori percakapan kosong"
+        return "Sesi belum dimulai · Memori percakapan kosong · Persetujuan aksi pengubah data: aktif"
     giliran = getattr(agen, "jumlah_giliran", 0)
     return (
-        f"**Model:** `{getattr(agen, 'model_name', '-')}` · **Memori sesi:** {giliran} pesan pelanggan "
-        "diingat (multi-turn) · **Persetujuan aksi pengubah data:** aktif"
+        f"Memori sesi: {giliran} pesan pelanggan diingat (multi-turn) · "
+        "Persetujuan aksi pengubah data: aktif"
     )
 
 
@@ -582,6 +765,18 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any):
                 st["durasi"] = ev.get("durasi")
                 if ev["tool"] == "cari_sop" and isinstance(hasil, dict):
                     sumber.extend(hasil.get("hasil", []))
+                if (
+                    ev["tool"] == "cek_status_pesanan"
+                    and isinstance(hasil, dict)
+                    and hasil.get("sukses")
+                    and isinstance(hasil.get("data"), dict)
+                ):
+                    # Kartu detail pesanan dari data SQLite asli, ditampilkan sebelum jawaban agen
+                    riwayat.append({"role": "assistant", "content": render_kartu_pesanan(hasil["data"])})
+                    try:
+                        agen._pesanan_terakhir = hasil["data"]  # dipakai untuk saran pertanyaan lanjutan
+                    except AttributeError:  # pragma: no cover
+                        pass
                 langkah_md.append(
                     f"**👁️ Observation {ev['step']}** · {ev.get('durasi', 0):.2f} dtk — "
                     f"{_ringkas_observasi(ev['tool'], hasil)}"
@@ -643,7 +838,11 @@ def simpan_umpan_balik(data: gr.LikeData, riwayat: list[dict] | None):
     """Menyimpan umpan balik pengguna (👍/👎) per jawaban untuk evaluasi kualitas."""
     try:
         pertanyaan = next(
-            (m.get("content") for m in reversed((riwayat or [])[: data.index]) if m.get("role") == "user"),
+            (
+                _teks_konten(m.get("content"))
+                for m in reversed((riwayat or [])[: data.index])
+                if isinstance(m, dict) and m.get("role") == "user"
+            ),
             None,
         )
         FEEDBACK_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -667,102 +866,204 @@ def simpan_umpan_balik(data: gr.LikeData, riwayat: list[dict] | None):
 
 
 # ---------------------------------------------------------------------------
+# Riwayat sesi & saran lanjutan (dipanggil setelah setiap giliran)
+# ---------------------------------------------------------------------------
+def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None, aktif: str | None):
+    """Menyimpan/ memperbarui percakapan aktif ke daftar riwayat, lalu menyegarkan judul & saran."""
+    daftar = list(daftar or [])
+    saran = hitung_saran(agen)
+    if _pertanyaan(riwayat):
+        sekarang = datetime.now()
+        entri = next((s for s in daftar if str(s["id"]) == str(aktif)), None)
+        if entri is None:
+            aktif = str(max((int(s["id"]) for s in daftar), default=0) + 1)
+            daftar.insert(0, {"id": aktif, "judul": judul_sesi(riwayat), "waktu": sekarang,
+                              "riwayat": list(riwayat or []), "agen": agen})
+        else:
+            entri.update(riwayat=list(riwayat or []), agen=agen, waktu=sekarang)
+    judul = next((s["judul"] for s in daftar if str(s["id"]) == str(aktif)), "Percakapan baru")
+    ada_jawaban = bool(riwayat) and isinstance(riwayat[-1], dict) and riwayat[-1].get("role") == "assistant"
+    return (
+        daftar,
+        aktif,
+        gr.update(choices=pilihan_riwayat(daftar), value=aktif),
+        render_judul(judul),
+        saran,
+        gr.update(visible=ada_jawaban and agen is not None and not getattr(agen, "aksi_menunggu", None)),
+        *[gr.update(value=_label_saran(s)) for s in saran],
+    )
+
+
+def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
+    """Membuka kembali percakapan lama dari riwayat (memori agen ikut dipulihkan)."""
+    entri = next((s for s in (daftar or []) if str(s["id"]) == str(pilihan)), None)
+    if entri is None:
+        return (gr.update(),) * 12
+    agen = entri["agen"]
+    return (
+        entri["riwayat"],
+        agen,
+        str(entri["id"]),
+        render_judul(entri["judul"]),
+        gr.update(visible=False),
+        gr.update(visible=True),
+        render_sumber([]),
+        render_alat(status_alat_awal()),
+        getattr(agen, "last_trace", []) if agen is not None else [],
+        render_sesi(agen),
+        gr.update(visible=bool(getattr(agen, "aksi_menunggu", None))),
+        render_hitl(getattr(agen, "aksi_menunggu", None)),
+    )
+
+
+# ---------------------------------------------------------------------------
 # Tata letak
 # ---------------------------------------------------------------------------
 def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
     model = (status or {}).get("LLM", (True, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL))[1]
-    with gr.Blocks(title="EduDesk AI — Asisten Layanan Pelanggan SekolahMart") as demo:
+    with gr.Blocks(title="EduDesk AI — Asisten Layanan Pelanggan SekolahMart", fill_width=True) as demo:
         agent_state = gr.State(value=None)
+        daftar_sesi = gr.State(value=[])
+        sesi_aktif = gr.State(value=None)
+        saran_state = gr.State(value=hitung_saran(None))
+        sidebar_tampil = gr.State(value=True)
+        panel_tampil = gr.State(value=True)
+        isi_ke_input: list[tuple[gr.Button, str]] = []
 
         with gr.Row(elem_id="shell", equal_height=True):
-            # 1) Rail ikon
-            with gr.Column(scale=0, min_width=64, elem_id="rail"):
-                gr.HTML(render_rail())
-
-            # 2) Sidebar: percakapan baru, riwayat, kartu agen + status sistem
-            with gr.Column(scale=0, min_width=255, elem_id="sidebar"):
-                reset_btn = gr.Button("＋   Percakapan Baru", elem_id="new-chat")
-                gr.HTML('<div class="side-title">Riwayat Percakapan</div>')
-                riwayat_html = gr.HTML(render_riwayat([]))
-                gr.HTML('<div class="spacer"></div>')
-                gr.HTML(render_kartu_agen(status))
-
-            # 3) Area kerja: sambutan + kartu skenario, ruang chat, kolom input
-            with gr.Column(scale=1, min_width=420, elem_id="main"):
+            # ---------------- Sidebar ----------------
+            with gr.Column(scale=0, min_width=260, elem_id="sidebar") as sidebar_col:
                 gr.HTML(
-                    f'<div class="topbar"><span class="model-pill">{_SVG["lock"]}Model: '
-                    f"{html.escape(str(model))}</span></div>"
+                    f'<div class="brand"><div class="logo">{_IKON_LOGO}</div><div>'
+                    '<div class="nama">EduDesk AI</div><div class="sub">CS Copilot · SekolahMart</div></div></div>'
                 )
-                with gr.Column(visible=True, elem_id="hero") as hero_col:
-                    gr.HTML(
-                        '<div class="hero-title">Mulai bertanya ke <span>EduDesk AI</span></div>'
-                        '<div class="hero-sub">Cek pesanan &amp; stok, tukar ukuran, retur, dan SOP resmi SekolahMart. '
-                        "Pilih skenario di bawah atau ketik pertanyaan Anda.</div>"
-                    )
-                    with gr.Row(elem_id="card-grid"):
-                        kartu = [
-                            gr.Button(f"{ikon}\n{label}", elem_classes=["s-card"])
-                            for ikon, (label, _) in zip(IKON_SKENARIO, SKENARIO)
-                        ]
-                with gr.Column(visible=False, elem_id="chat-wrap") as chat_col:
-                    chatbot = gr.Chatbot(
-                        show_label=False,
-                        height=540,
-                        feedback_options=["Like", "Dislike"],
-                        buttons=["copy"],
-                        autoscroll=True,
-                    )
-                with gr.Group(visible=False, elem_classes=["hitl-box"]) as hitl_group:
-                    hitl_md = gr.Markdown()
-                    with gr.Row():
-                        setujui_btn = gr.Button("✅ Setujui & lanjutkan", variant="primary")
-                        batal_btn = gr.Button("✖ Batalkan", variant="stop")
-                with gr.Row(elem_id="composer"):
-                    msg_input = gr.Textbox(
-                        placeholder="Ketik pesan Anda… (contoh: cek SM-1002)",
-                        show_label=False,
-                        container=False,
-                        scale=1,
-                        autofocus=True,
-                        max_lines=4,
-                    )
-                    stop_btn = gr.Button("■", elem_id="stop-btn", scale=0, min_width=46)
-                    send_btn = gr.Button("➤", elem_id="send-btn", scale=0, min_width=46)
-                sesi_md = gr.Markdown(render_sesi(None), elem_classes=["sesi-info"])
+                with gr.Tabs():
+                    with gr.Tab("Obrolan"):
+                        reset_btn = gr.Button("＋  Percakapan Baru", elem_id="new-chat")
+                        gr.HTML('<div class="label-kecil">Riwayat Percakapan</div>')
+                        riwayat_radio = gr.Radio(choices=[], value=None, show_label=False, container=False,
+                                                 elem_id="riwayat")
+                        gr.HTML('<div class="kosong">Percakapan yang sudah dimulai tersimpan di sini selama '
+                                "aplikasi berjalan. Klik untuk membukanya kembali.</div>")
+                    with gr.Tab("SOP"):
+                        gr.HTML('<div class="label-kecil">Dokumen Knowledge Base</div>'
+                                '<div class="kosong">Klik dokumen untuk menanyakan isinya ke agen.</div>')
+                        for judul, kategori, _ in daftar_dokumen_sop():
+                            tombol = gr.Button(f"{judul}\n{kategori}", elem_classes=["daftar-btn"], size="sm")
+                            isi_ke_input.append((tombol, f"Jelaskan ringkas isi dokumen {judul}."))
+                    with gr.Tab("Alat"):
+                        gr.HTML('<div class="label-kecil">Alat yang bisa dipakai agen</div>'
+                                '<div class="kosong">Klik untuk mencoba contoh pertanyaan yang memicu alat tersebut.</div>')
+                        for nama, (proto, desk) in TOOLS.items():
+                            tombol = gr.Button(f"{nama} · {proto}\n{desk}", elem_classes=["daftar-btn"], size="sm")
+                            isi_ke_input.append((tombol, CONTOH_ALAT[nama]))
+                gr.HTML(render_infra(status))
 
-            # 4) Panel transparansi
-            with gr.Column(scale=0, min_width=330, elem_id="inspector"):
-                gr.HTML('<div class="panel-title">📚 Dokumen rujukan</div>'
-                        '<div class="muted">Klik kartu untuk membaca kutipan SOP yang dipakai agen.</div>')
+            # ---------------- Percakapan ----------------
+            with gr.Column(scale=1, min_width=420, elem_id="main"):
+                with gr.Row(elem_id="topbar"):
+                    sidebar_btn = gr.Button("☰", elem_classes=["ikon-btn"], scale=0, min_width=34)
+                    judul_html = gr.HTML(render_judul("Percakapan baru"), scale=1)
+                    gr.HTML(f'<span class="model-pill">{_IKON_GEMBOK}Model: {html.escape(str(model))}</span>', scale=0)
+                    panel_btn = gr.Button("◨", elem_classes=["ikon-btn"], scale=0, min_width=34)
+                with gr.Column(elem_id="isi"):
+                    with gr.Column(visible=True) as hero_col:
+                        gr.HTML(
+                            '<div class="hero-title">Mulai bertanya ke <span>EduDesk AI</span></div>'
+                            '<div class="hero-sub">Cek pesanan &amp; stok, tukar ukuran, retur, dan SOP resmi SekolahMart. '
+                            "Pilih skenario di bawah atau ketik pertanyaan Anda.</div>"
+                        )
+                        with gr.Row(elem_id="card-grid"):
+                            for ikon, (label, isi) in zip(IKON_SKENARIO, SKENARIO):
+                                isi_ke_input.append((gr.Button(f"{ikon}\n{label}", elem_classes=["s-card"]), isi))
+                    with gr.Column(visible=False) as chat_col:
+                        chatbot = gr.Chatbot(
+                            show_label=False,
+                            elem_id="chatbot",
+                            height="calc(100vh - 300px)",
+                            min_height=380,
+                            feedback_options=["Like", "Dislike"],
+                            buttons=["copy"],
+                            autoscroll=True,
+                            avatar_images=(None, str(REPO_ROOT / "assets" / "avatar_agen.svg")),
+                        )
+                        with gr.Row(elem_id="saran", visible=False) as saran_row:
+                            saran_btns = [gr.Button(_label_saran(s), elem_classes=["chip-btn"], size="sm")
+                                          for s in hitung_saran(None)]
+                    with gr.Group(visible=False, elem_classes=["hitl-box"]) as hitl_group:
+                        hitl_md = gr.Markdown()
+                        with gr.Row():
+                            setujui_btn = gr.Button("✅ Setujui & lanjutkan", variant="primary")
+                            batal_btn = gr.Button("✖ Batalkan", variant="stop")
+                with gr.Column(elem_id="composer-wrap"):
+                    with gr.Row(elem_id="composer"):
+                        msg_input = gr.Textbox(
+                            placeholder="Ketik pesan Anda… (contoh: cek SM-1002)",
+                            show_label=False,
+                            container=False,
+                            scale=1,
+                            autofocus=True,
+                            max_lines=4,
+                        )
+                        stop_btn = gr.Button("■", elem_id="stop-btn", scale=0, min_width=34)
+                        send_btn = gr.Button("➤", elem_id="send-btn", scale=0, min_width=34)
+                    sesi_md = gr.Markdown(render_sesi(None), elem_classes=["sesi-info"])
+
+            # ---------------- Panel transparansi ----------------
+            with gr.Column(scale=0, min_width=300, elem_id="inspector") as panel_col:
+                gr.HTML('<div class="panel-title">📚 Dokumen rujukan</div>')
                 sumber_html = gr.HTML(render_sumber([]))
                 gr.HTML('<div class="panel-title">🧰 Status alat MCP &amp; RAG</div>')
                 alat_html = gr.HTML(render_alat(status_alat_awal()))
-                with gr.Accordion("🔎 Jejak lengkap (JSON mentah)", open=False):
+                gr.HTML('<div class="spacer"></div>')
+                with gr.Accordion("{ } Jejak lengkap (JSON mentah)", open=False, elem_id="jejak-acc"):
                     jejak_json = gr.JSON(value=[], label="agent.last_trace")
 
-        # Kartu skenario mengisi kolom input (dibuat setelah msg_input ada)
-        for tombol, (_, isi) in zip(kartu, SKENARIO):
-            tombol.click(fn=lambda s=isi: s, inputs=None, outputs=msg_input)
+        # ---------------- Event ----------------
+        for tombol, isi in isi_ke_input:
+            tombol.click(fn=lambda s=isi: s, inputs=None, outputs=msg_input, queue=False)
+        for i, tombol in enumerate(saran_btns):
+            tombol.click(fn=lambda daftar, i=i: daftar[i], inputs=saran_state, outputs=msg_input, queue=False)
 
         keluaran = [chatbot, msg_input, agent_state, sumber_html, alat_html, jejak_json,
                     hitl_group, hitl_md, sesi_md]
         tampilan = [hero_col, chat_col]
+        keluaran_sesi = [daftar_sesi, sesi_aktif, riwayat_radio, judul_html, saran_state, saran_row, *saran_btns]
 
-        send_btn.click(tampilkan_chat, [msg_input, chatbot], tampilan, queue=False)
-        msg_input.submit(tampilkan_chat, [msg_input, chatbot], tampilan, queue=False)
+        def _sembunyikan_saran():
+            return gr.update(visible=False)
+
+        for pemicu in (send_btn.click, msg_input.submit):
+            pemicu(tampilkan_chat, [msg_input, chatbot], tampilan, queue=False)
+            pemicu(_sembunyikan_saran, None, saran_row, queue=False)
         e_kirim = send_btn.click(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
         e_enter = msg_input.submit(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
         e_setuju = setujui_btn.click(setujui_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         e_batal = batal_btn.click(batalkan_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         for ev in (e_kirim, e_enter, e_setuju, e_batal):
-            ev.then(render_riwayat, [chatbot], [riwayat_html], queue=False)
+            ev.then(simpan_sesi, [chatbot, agent_state, daftar_sesi, sesi_aktif], keluaran_sesi, queue=False)
         stop_btn.click(tandai_dihentikan, [chatbot], [chatbot], cancels=[e_kirim, e_enter, e_setuju, e_batal])
+
         reset_btn.click(reset_sesi, None, keluaran).then(
-            lambda: (gr.update(visible=True), gr.update(visible=False), render_riwayat([])),
-            None,
-            [hero_col, chat_col, riwayat_html],
+            lambda daftar: (None, gr.update(choices=pilihan_riwayat(daftar), value=None),
+                            render_judul("Percakapan baru"), gr.update(visible=True), gr.update(visible=False),
+                            gr.update(visible=False)),
+            [daftar_sesi],
+            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row],
             queue=False,
         )
+        riwayat_radio.input(
+            muat_sesi,
+            [riwayat_radio, daftar_sesi],
+            [chatbot, agent_state, sesi_aktif, judul_html, hero_col, chat_col, sumber_html, alat_html,
+             jejak_json, sesi_md, hitl_group, hitl_md],
+            queue=False,
+        ).then(_sembunyikan_saran, None, saran_row, queue=False)
+
+        sidebar_btn.click(lambda v: (gr.update(visible=not v), not v), sidebar_tampil,
+                          [sidebar_col, sidebar_tampil], queue=False)
+        panel_btn.click(lambda v: (gr.update(visible=not v), not v), panel_tampil,
+                        [panel_col, panel_tampil], queue=False)
         chatbot.like(simpan_umpan_balik, [chatbot], None)
 
     return demo
@@ -770,13 +1071,13 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
 
 def buat_tema() -> gr.themes.Base:
     return gr.themes.Soft(
-        primary_hue="indigo",
-        neutral_hue="slate",
-        radius_size="lg",
-        font=[gr.themes.GoogleFont("Poppins"), "ui-sans-serif", "system-ui", "sans-serif"],
+        primary_hue="rose",
+        neutral_hue="stone",
+        radius_size="md",
+        font=[gr.themes.GoogleFont("Inter"), "ui-sans-serif", "system-ui", "sans-serif"],
     ).set(
-        button_primary_background_fill=NAVY,
-        button_primary_background_fill_hover="#1b2f78",
+        button_primary_background_fill=MAROON,
+        button_primary_background_fill_hover="#5e0c25",
         button_primary_text_color="#ffffff",
         block_border_width="0px",
         block_shadow="none",
