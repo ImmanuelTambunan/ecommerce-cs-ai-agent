@@ -1,17 +1,11 @@
 """
 app.py - Dashboard web interaktif EduDesk AI (Milestone 5).
 
-Mengemas seluruh pipeline Milestone 1-4 ke antarmuka Gradio dengan identitas visual
-marun-editorial khas EduDesk AI (SekolahMart):
-- Ruang chat multi-turn dengan STREAMING token jawaban langsung dari Gemini.
-- Jejak penalaran ReAct (Thought -> Action -> Observation) yang terstruktur dan transparan.
-- Visual routing Milestone 1-2: kanal L1/L2/L3 dipilih CSP Solver, jalur & estimasi waktu dihitung UCS.
-- Sitasi dokumen SOP sebagai kartu rujukan dengan meter kemiripan & kutipan yang tersorot.
-- Status alat MCP & RAG secara live, kartu detail pesanan bergaya nota, dan maskot karakter
-  bernuansa marun-emas yang ekspresinya mengikuti kerja agen.
-- Human-in-the-loop: aksi pengubah data (pengajuan retur) wajib disetujui lewat slip persetujuan,
-  tombol Hentikan, dan umpan balik suka/tidak suka per jawaban.
-- Mode Pelanggan (chat bersih) dan Mode Demo (panel transparansi MCP/RAG, routing, JSON mentah).
+Menjalankan dashboard Gradio lokal (python app.py) dengan:
+- Jawaban model secara streaming + manajemen room & riwayat multi-turn
+- Rename room chat & edit pesan terakhir pengguna
+- Jejak penalaran ReAct, panel dokumen rujukan SOP, dan indikator status alat MCP/RAG
+- Konfirmasi Human-in-the-Loop untuk aksi pengubah data
 
 Jalankan:  python app.py   (lalu buka http://127.0.0.1:7860)
 """
@@ -34,13 +28,11 @@ from dotenv import load_dotenv
 from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
 from ecommerce_cs_ai_agent.routing import HasilRouting, rutekan_pesan
 
-# override=True: nilai di .env proyek selalu menang atas environment variable Windows yang lama
 load_dotenv(override=True)
 
 REPO_ROOT = Path(__file__).resolve().parent
 FEEDBACK_PATH = REPO_ROOT / "data" / "umpan_balik.jsonl"
 
-# Nama tool -> (protokol, deskripsi singkat)
 TOOLS: dict[str, tuple[str, str]] = {
     "cari_sop": ("RAG", "Cari SOP & kebijakan (ChromaDB hybrid search)"),
     "cek_status_pesanan": ("MCP", "Cek status pesanan (SQLite)"),
@@ -48,7 +40,6 @@ TOOLS: dict[str, tuple[str, str]] = {
     "buat_pengajuan_retur": ("MCP", "Buat pengajuan retur / tukar ukuran"),
 }
 
-# (label tombol, isi pesan) - skenario bisnis untuk demo
 SKENARIO: list[tuple[str, str]] = [
     ("01 · Cek status SM-1002", "Halo, tolong cek status pesanan SM-1002 saya."),
     (
@@ -67,7 +58,6 @@ SKENARIO: list[tuple[str, str]] = [
 ]
 SAMPLE_PROMPTS = [pesan for _, pesan in SKENARIO]
 
-# Contoh pertanyaan per tool untuk tab "Alat"
 CONTOH_ALAT: dict[str, str] = {
     "cari_sop": "Apa syarat dan prosedur tukar ukuran seragam?",
     "cek_status_pesanan": "Tolong cek status pesanan SM-1001.",
@@ -84,7 +74,6 @@ _BULAN = [
     "Juli", "Agustus", "September", "Oktober", "November", "Desember",
 ]
 
-# Microcopy hangat & berwibawa untuk maskot karakter EduDesk AI
 MIKROKOPI: dict[str, str] = {
     "siaga": "Siap membantu—silakan tulis pertanyaan atau pilih skenario.",
     "berpikir": "Menelaah konteks & kebutuhan layanan…",
@@ -107,9 +96,6 @@ EKSPRESI_ALAT = {
     "buat_pengajuan_retur": "menulis",
 }
 
-# ---------------------------------------------------------------------------
-# Palet Merah Marun Strong + Warm Ivory + Brass Gold
-# ---------------------------------------------------------------------------
 MAROON = "#680d29"
 MAROON_TUA = "#47071b"
 MAROON_TERANG = "#8f163b"
@@ -167,11 +153,10 @@ JS_MENGETIK = """
             m.dataset.ekspresi = m.dataset.sebelum || "siaga";
             if (b) b.textContent = m.dataset.teksSebelum || "";
         }
-    }, 1600);
+    }, 1500);
 }
 """
 
-# Maskot karakter EduOwl (burung hantu cendekia beraksen marun tua & emas)
 _SVG_MASKOT = """<svg class="karakter-edudesk" viewBox="0 0 80 80" fill="none" aria-hidden="true">
   <defs>
     <linearGradient id="edMaroonGrad" x1="12" y1="8" x2="68" y2="74" gradientUnits="userSpaceOnUse">
@@ -252,9 +237,6 @@ _IKON_GEMBOK = (
 )
 
 _EKSPRESI = ["siaga", "menyimak", "berpikir", "mencari", "menulis", "senang", "menolak", "menunggu"]
-_CSS_EKSPRESI = "\n".join(
-    f'.maskot[data-ekspresi="{e}"] .w-{e} {{ display: inline; }}' for e in _EKSPRESI
-)
 
 CSS = f"""
 :root {{
@@ -270,25 +252,31 @@ CSS = f"""
     --teks: {TEKS};
     --redup: {REDUP};
     --hijau: {HIJAU};
-    --radius: 14px;
-    --radius-kecil: 11px;
-    --bayangan: 0 2px 6px rgba(71, 7, 27, .06), 0 10px 26px rgba(71, 7, 27, .08);
-    --bayangan-kuat: 0 8px 22px rgba(71, 7, 27, .18);
+    --radius: 16px;
+    --radius-kecil: 12px;
+    --bayangan: 0 2px 6px rgba(71, 7, 27, .05), 0 8px 20px rgba(71, 7, 27, .07);
+    --bayangan-kuat: 0 6px 18px rgba(71, 7, 27, .16);
     --font-judul: "Fraunces", "Plus Jakarta Sans", Georgia, serif;
     --font-isi: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }}
 
 body, .gradio-container {{
-    background:
-        radial-gradient(circle at 8% 4%, rgba(104, 13, 41, .08), transparent 34%),
-        radial-gradient(circle at 92% 94%, rgba(182, 131, 41, .08), transparent 36%),
-        var(--latar) !important;
+    background: var(--latar) !important;
     font-family: var(--font-isi) !important;
 }}
 .gradio-container {{ max-width: 100% !important; padding: 12px !important; color: var(--teks); }}
 footer {{ display: none !important; }}
 code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
+
+@keyframes bubbleMasuk {{
+    0% {{ opacity: 0; transform: translateY(6px) scale(0.985); }}
+    100% {{ opacity: 1; transform: translateY(0) scale(1); }}
+}}
+@keyframes maskotMelayang {{
+    0%, 100% {{ transform: translateY(0px); }}
+    50% {{ transform: translateY(-3px); }}
+}}
 
 #shell {{
     gap: 12px !important;
@@ -318,8 +306,8 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 
 /* ---------- Sidebar ---------- */
 #sidebar {{
-    flex: 0 0 276px !important;
-    min-width: 276px !important;
+    flex: 0 0 282px !important;
+    min-width: 282px !important;
     border-top: 4px solid var(--maroon) !important;
 }}
 .brand {{
@@ -333,7 +321,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     width: 46px;
     height: 46px;
     border-radius: 12px;
-    background: linear-gradient(135deg, var(--maroon-muda), #fdf6e7);
+    background: var(--maroon-muda);
     border: 1px solid #dfb9c6;
     display: grid;
     place-items: center;
@@ -348,7 +336,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     color: var(--maroon-tua);
     line-height: 1.15;
 }}
-.brand .sub {{ font-size: .76rem; color: var(--redup); font-weight: 600; }}
+.brand .sub {{ font-size: .78rem; color: var(--redup); font-weight: 600; }}
 
 #sidebar [role="tablist"] {{
     background: var(--maroon-muda);
@@ -360,29 +348,28 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     flex: 1 1 0 !important;
     justify-content: center !important;
     border-radius: 9px !important;
-    font-size: .8rem !important;
+    font-size: .82rem !important;
     color: var(--maroon-tua) !important;
     border: none !important;
     padding: 6px 0 !important;
     font-weight: 600;
 }}
 #sidebar [role="tab"][aria-selected="true"] {{
-    background: linear-gradient(135deg, var(--maroon), var(--maroon-tua)) !important;
+    background: var(--maroon) !important;
     color: #fff !important;
     font-weight: 700;
-    box-shadow: 0 2px 6px rgba(71, 7, 27, .22);
 }}
 #sidebar [role="tab"][aria-selected="true"]::after {{ display: none !important; }}
 #sidebar .tabitem {{
     padding: 8px 0 0 !important;
     border: none !important;
     background: transparent !important;
-    max-height: calc(100vh - 340px);
+    max-height: calc(100vh - 380px);
     overflow-y: auto;
     overflow-x: hidden;
 }}
 #new-chat {{
-    background: linear-gradient(135deg, var(--maroon-terang), var(--maroon-tua)) !important;
+    background: var(--maroon) !important;
     color: #fff !important;
     border: 1px solid var(--maroon-tua) !important;
     border-radius: var(--radius-kecil) !important;
@@ -391,15 +378,48 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     box-shadow: var(--bayangan-kuat) !important;
     font-size: .86rem !important;
 }}
-#new-chat:hover {{ filter: brightness(1.06); }}
+#new-chat:hover {{ background: var(--maroon-tua) !important; }}
+
+.rename-box {{
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: var(--radius-kecil);
+    background: #fdf8fa;
+    border: 1px solid #e4ccd3;
+}}
+.rename-aksi {{
+    margin-top: 6px !important;
+    gap: 6px !important;
+}}
+#rename-input input {{
+    background: #fff !important;
+    border: 1px solid #d5b6c0 !important;
+    border-radius: 8px !important;
+    padding: 6px 9px !important;
+    font-size: .8rem !important;
+}}
+#rename-btn {{
+    background: var(--maroon-muda) !important;
+    color: var(--maroon-tua) !important;
+    border: 1px solid #d5b6c0 !important;
+    border-radius: 8px !important;
+    font-size: .78rem !important;
+    font-weight: 700 !important;
+    padding: 5px 10px !important;
+    box-shadow: none !important;
+}}
+#rename-btn:hover {{
+    background: var(--maroon) !important;
+    color: #fff !important;
+}}
 
 .label-kecil {{
-    font-size: .72rem;
+    font-size: .74rem;
     color: var(--maroon);
     font-weight: 700;
-    letter-spacing: .06em;
+    letter-spacing: .05em;
     text-transform: uppercase;
-    margin: 6px 2px 2px;
+    margin: 8px 2px 4px;
 }}
 #riwayat .wrap {{ display: flex !important; flex-direction: column !important; gap: 4px !important; }}
 #riwayat label {{
@@ -412,7 +432,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     margin: 0 !important;
     cursor: pointer;
     white-space: pre-line;
-    font-size: .81rem !important;
+    font-size: .82rem !important;
     line-height: 1.45;
     color: var(--teks) !important;
     box-shadow: none !important;
@@ -425,7 +445,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     font-weight: 600;
 }}
 #riwayat input[type="radio"] {{ display: none !important; }}
-.kosong {{ font-size: .76rem; color: var(--redup); line-height: 1.5; padding: 2px 2px 6px; }}
+.kosong {{ font-size: .78rem; color: var(--redup); line-height: 1.5; padding: 2px 2px 6px; }}
 
 .daftar-btn {{
     width: 100% !important;
@@ -438,7 +458,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     border: 1px solid var(--garis) !important;
     border-radius: var(--radius-kecil) !important;
     padding: 8px 10px !important;
-    font-size: .79rem !important;
+    font-size: .8rem !important;
     font-weight: 600 !important;
     color: var(--teks) !important;
     box-shadow: none !important;
@@ -457,8 +477,8 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     border-left: 4px solid var(--maroon);
     border-radius: var(--radius-kecil);
     padding: 10px 12px;
-    font-size: .77rem;
-    background: linear-gradient(180deg, #fdf8f9, #f7eff2);
+    font-size: .79rem;
+    background: #fdf9fa;
 }}
 .infra .kepala {{
     display: flex;
@@ -473,7 +493,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 .infra .baris span:first-child {{ color: var(--redup); font-weight: 600; }}
 .infra .baris span:last-child {{
     font-family: var(--font-mono);
-    font-size: .73rem;
+    font-size: .75rem;
     color: var(--teks);
     text-align: right;
 }}
@@ -491,7 +511,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 #topbar {{
     padding: 10px 16px !important;
     border-bottom: 1px solid var(--garis);
-    background: linear-gradient(90deg, #fff, #fdf8f9);
+    background: #fff;
     align-items: center !important;
     flex-wrap: nowrap !important;
     gap: 8px !important;
@@ -514,7 +534,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     color: var(--maroon-tua);
     border-radius: 999px;
     padding: 5px 12px;
-    font-size: .74rem;
+    font-size: .75rem;
     font-weight: 700;
     white-space: nowrap;
     font-family: var(--font-mono);
@@ -545,7 +565,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 #mode .wrap {{
     background: var(--maroon-muda);
     border: 1px solid #e3c4ce;
-    border-radius: 10px;
+    border-radius: 999px;
     padding: 3px;
     gap: 2px !important;
     flex-wrap: nowrap !important;
@@ -556,7 +576,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     box-shadow: none !important;
     margin: 0 !important;
     padding: 4px 12px !important;
-    border-radius: 8px !important;
+    border-radius: 999px !important;
     font-size: .78rem !important;
     color: var(--maroon-tua) !important;
     cursor: pointer;
@@ -576,9 +596,9 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     margin: 10px 18px 0;
     padding: 9px 14px;
     border-radius: var(--radius-kecil);
-    background: linear-gradient(90deg, var(--maroon-muda), #fdf6e6);
-    border: 1px solid #dfb9c6;
-    border-left: 4px solid var(--maroon);
+    background: #fdf6e6;
+    border: 1px solid #e5cc96;
+    border-left: 4px solid var(--emas);
     font-size: .82rem;
     color: var(--maroon-tua);
 }}
@@ -608,7 +628,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: linear-gradient(135deg, var(--maroon), var(--maroon-tua));
+    background: var(--maroon);
     color: #fff;
     border-radius: 999px;
     padding: 5px 12px;
@@ -617,36 +637,35 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     white-space: nowrap;
 }}
 .rute-chip .mono {{ font-weight: 600; color: #fff !important; }}
-.rute-info {{ font-size: .75rem; color: var(--redup); line-height: 1.5; flex: 1 1 220px; }}
-.rute-info .mono {{ font-size: .75rem; color: var(--maroon-tua); font-weight: 600; }}
+.rute-info {{ font-size: .76rem; color: var(--redup); line-height: 1.5; flex: 1 1 220px; }}
+.rute-info .mono {{ font-size: .76rem; color: var(--maroon-tua); font-weight: 600; }}
 .graf-mini {{ flex: none; }}
 .graf-mini .tepi {{ fill: none; stroke: #dcc8cf; stroke-width: 2; }}
-.graf-mini .tepi.aktif {{ stroke: var(--maroon); stroke-width: 2.6; stroke-dasharray: 6 4; animation: alir 1s linear infinite; }}
+.graf-mini .tepi.aktif {{ stroke: var(--maroon); stroke-width: 2.6; }}
 .graf-mini .simpul circle {{ fill: #fff; stroke: #c5aeb6; stroke-width: 2; }}
-.graf-mini .simpul.aktif circle {{ fill: var(--maroon); stroke: var(--maroon-tua); filter: drop-shadow(0 0 5px rgba(104,13,41,.45)); }}
+.graf-mini .simpul.aktif circle {{ fill: var(--maroon); stroke: var(--maroon-tua); }}
 .graf-mini text {{ font-family: var(--font-mono); font-size: 12px; fill: var(--redup); text-anchor: middle; }}
 .graf-mini .simpul.aktif text {{ fill: var(--maroon-tua); font-weight: 700; }}
 .graf-mini .bobot {{ font-size: 12px; fill: #8c777e; }}
-@keyframes alir {{ to {{ stroke-dashoffset: -20; }} }}
 
 #isi {{ padding: 0 18px !important; gap: 8px !important; flex: 1 1 auto !important; }}
 
 /* Tampilan awal hero */
 .hero {{ display: flex; flex-direction: column; align-items: center; margin: 18px 0 6px; }}
-.hero .maskot {{ width: 82px; }}
+.hero .maskot {{ width: 82px; animation: maskotMelayang 3.2s ease-in-out infinite; }}
 .hero-badge {{
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-family: var(--font-mono);
-    font-size: .72rem;
+    font-size: .73rem;
     font-weight: 700;
     letter-spacing: .05em;
     text-transform: uppercase;
     color: var(--maroon);
     background: var(--maroon-muda);
     border: 1px solid #e0c1cb;
-    padding: 4px 11px;
+    padding: 4px 12px;
     border-radius: 999px;
     margin-top: 6px;
 }}
@@ -692,7 +711,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     align-items: center !important;
     justify-content: flex-start !important;
     text-align: left !important;
-    background: linear-gradient(180deg, #ffffff 0%, #fdf8fa 100%) !important;
+    background: #ffffff !important;
     border: 1px solid var(--garis) !important;
     border-left: 4px solid var(--maroon) !important;
     border-radius: var(--radius-kecil) !important;
@@ -712,34 +731,96 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     transform: translateY(-2px);
 }}
 
-/* Chat */
+/* Chat bubble yang lebih hidup & berkarakter */
 #chatbot {{ border: none !important; font-size: 15px !important; }}
+#chatbot .message {{
+    animation: bubbleMasuk .24s ease-out both;
+}}
 #chatbot .prose, #chatbot .md, #chatbot .message {{
     font-size: 15px !important;
-    line-height: 1.58 !important;
+    line-height: 1.6 !important;
     font-family: var(--font-isi) !important;
 }}
 #chatbot .user .message, #chatbot .message.user {{
-    background: linear-gradient(135deg, var(--maroon), var(--maroon-tua)) !important;
+    background: linear-gradient(135deg, var(--maroon-terang), var(--maroon-tua)) !important;
     border: 1px solid var(--maroon-tua) !important;
     color: #ffffff !important;
-    border-radius: var(--radius) !important;
+    border-radius: 18px 18px 4px 18px !important;
+    box-shadow: 0 4px 14px rgba(71, 7, 27, .16) !important;
+    padding: 11px 16px !important;
 }}
 #chatbot .user .message *, #chatbot .message.user * {{ color: #ffffff !important; }}
 #chatbot .bot .message, #chatbot .message.bot {{
-    background: transparent !important;
-    border: none !important;
+    background: #fffdfb !important;
+    border: 1px solid #e7d7dc !important;
+    border-left: 3.5px solid var(--emas) !important;
+    border-radius: 4px 18px 18px 18px !important;
+    box-shadow: 0 3px 12px rgba(71, 7, 27, .05) !important;
+    padding: 12px 16px !important;
 }}
-body.mode-pelanggan #chatbot div.message:has(> div > .thought-group),
-body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
-#chatbot .thought-group {{ border-radius: var(--radius-kecil) !important; }}
+#chatbot div.message:has(> div > .thought-group),
+#chatbot .thought-group {{
+    background: #fdf6e4 !important;
+    border: 1px solid #e6cfa0 !important;
+    border-left: 3.5px solid var(--emas) !important;
+    border-radius: 12px !important;
+}}
 
-#saran {{ gap: 8px !important; flex-wrap: wrap !important; padding-left: 52px; justify-content: flex-start !important; }}
+/* Bar aksi edit pesan terakhir */
+#edit-bar {{
+    padding: 6px 10px;
+    border-radius: var(--radius-kecil);
+    background: #fdf8fa;
+    border: 1px dashed #d8b7c2;
+    gap: 8px !important;
+    align-items: center !important;
+}}
+#edit-msg-box input {{
+    background: #fff !important;
+    border: 1px solid #d5b6c0 !important;
+    border-radius: 9px !important;
+    padding: 6px 10px !important;
+    font-size: .85rem !important;
+}}
+#edit-open-btn {{
+    background: #fff !important;
+    color: var(--maroon-tua) !important;
+    border: 1px solid #d9bcc6 !important;
+    border-radius: 999px !important;
+    font-size: .78rem !important;
+    font-weight: 700 !important;
+    padding: 5px 12px !important;
+    box-shadow: var(--bayangan) !important;
+}}
+#edit-open-btn:hover {{
+    background: var(--maroon-muda) !important;
+    border-color: var(--maroon) !important;
+}}
+#edit-save-btn {{
+    background: var(--maroon) !important;
+    color: #fff !important;
+    border: none !important;
+    border-radius: 999px !important;
+    font-size: .78rem !important;
+    font-weight: 700 !important;
+    padding: 6px 14px !important;
+}}
+#edit-cancel-btn {{
+    background: #fff !important;
+    color: var(--redup) !important;
+    border: 1px solid var(--garis) !important;
+    border-radius: 999px !important;
+    font-size: .78rem !important;
+    font-weight: 600 !important;
+    padding: 6px 12px !important;
+}}
+
+#saran {{ gap: 8px !important; flex-wrap: wrap !important; padding-left: 4px; justify-content: flex-start !important; align-items: center !important; }}
 .chip-btn {{
     border: 1px solid #d9bcc6 !important;
     background: #fff !important;
     border-radius: 999px !important;
-    font-size: .79rem !important;
+    font-size: .8rem !important;
     font-weight: 700 !important;
     padding: 6px 14px !important;
     color: var(--maroon-tua) !important;
@@ -760,9 +841,8 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
     border: 1px solid #e6cfa0;
     border-left: 4px solid var(--emas);
     border-radius: var(--radius-kecil);
-    padding: 13px 16px 12px;
-    box-shadow: 0 6px 16px rgba(71, 7, 27, .08);
-    margin: 4px 4px 6px;
+    padding: 12px 15px;
+    margin: 4px 0;
     font-size: .85rem;
     line-height: 1.5;
     color: var(--teks);
@@ -770,23 +850,23 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 .ct-judul {{
     font-family: var(--font-judul);
     font-weight: 700;
-    font-size: .9rem;
+    font-size: .92rem;
     margin-bottom: 6px;
     color: var(--maroon-tua);
 }}
 .ct-baris {{ position: relative; padding: 6px 0; border-top: 1px dashed #dfcbb0; }}
-.ct-label {{ font-weight: 700; font-size: .8rem; color: var(--maroon-tua); }}
-.ct-label small {{ font-weight: 500; color: var(--redup); font-size: .74rem; }}
+.ct-label {{ font-weight: 700; font-size: .81rem; color: var(--maroon-tua); }}
+.ct-label small {{ font-weight: 500; color: var(--redup); font-size: .75rem; }}
 .ct-isi {{ font-size: .83rem; overflow-wrap: anywhere; color: var(--teks); }}
 .ct-isi code {{
-    font-size: .77rem;
+    font-size: .78rem;
     background: var(--maroon-muda);
     color: var(--maroon-tua);
     padding: 1px 5px;
     border-radius: 4px;
 }}
 
-/* Kartu pesanan: nota resmi SekolahMart */
+/* Kartu pesanan */
 .order-card {{
     position: relative;
     max-width: 560px;
@@ -810,20 +890,20 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
         linear-gradient(45deg, transparent 6px, var(--kertas) 0) 0 0 / 14px 10px repeat-x;
 }}
 .oc-title {{ font-family: var(--font-judul); font-weight: 800; font-size: 1.08rem; color: var(--maroon-tua); }}
-.oc-sub {{ font-size: .8rem; color: var(--redup); }}
+.oc-sub {{ font-size: .81rem; color: var(--redup); }}
 .oc-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; padding-top: 10px; }}
-.oc-grid .lbl {{ font-size: .74rem; color: var(--redup); font-weight: 600; }}
+.oc-grid .lbl {{ font-size: .75rem; color: var(--redup); font-weight: 600; }}
 .oc-grid .val {{ font-size: .9rem; color: var(--teks); }}
 .oc-grid .val.harga {{ color: var(--maroon); font-weight: 800; }}
 .oc-grid code {{
-    font-size: .77rem;
+    font-size: .78rem;
     border: 1px solid var(--garis);
     border-radius: 6px;
     padding: 1px 6px;
     background: #fff;
     color: var(--maroon-tua);
 }}
-.oc-foot {{ margin-top: 10px; font-size: .77rem; color: var(--hijau); font-weight: 700; }}
+.oc-foot {{ margin-top: 10px; font-size: .78rem; color: var(--hijau); font-weight: 700; }}
 .stempel {{
     position: absolute;
     top: 12px;
@@ -857,7 +937,7 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 }}
 .slip-kepala {{ display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }}
 .slip-judul {{ font-family: var(--font-judul); font-weight: 700; font-size: 1.05rem; color: var(--maroon-tua); }}
-.slip-no {{ font-family: var(--font-mono); font-size: .74rem; color: var(--maroon); font-weight: 600; }}
+.slip-no {{ font-family: var(--font-mono); font-size: .75rem; color: var(--maroon); font-weight: 600; }}
 .slip-baris {{
     display: flex;
     justify-content: space-between;
@@ -868,7 +948,7 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 }}
 .slip-baris span:first-child {{ color: var(--redup); }}
 .slip-baris b {{ font-weight: 700; color: var(--teks); text-align: right; }}
-.slip-catatan {{ font-size: .79rem; color: var(--redup); margin-top: 8px; }}
+.slip-catatan {{ font-size: .8rem; color: var(--redup); margin-top: 8px; }}
 .slip-ttd {{ margin-top: 12px; display: flex; justify-content: flex-end; }}
 .slip-ttd span {{
     font-family: var(--font-mono);
@@ -882,14 +962,8 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 #hitl-tombol {{ gap: 8px !important; margin-top: 8px; }}
 
 /* Maskot karakter EduDesk AI */
-.maskot {{ width: 46px; flex: none; }}
-.maskot svg {{
-    width: 100%;
-    height: auto;
-    overflow: visible;
-    animation: ayun 3.2s ease-in-out infinite;
-    transform-origin: 50% 90%;
-}}
+.maskot {{ width: 42px; flex: none; animation: maskotMelayang 3.2s ease-in-out infinite; }}
+.maskot svg {{ width: 100%; height: auto; overflow: visible; transform-origin: 50% 90%; }}
 .maskot .w {{ display: none; }}
 .maskot .w circle:not([fill="#fff"]):not([fill="#e5b95c"]), .maskot .w path:not([fill]) {{ fill: #2b0a14; }}
 .maskot .garis {{
@@ -902,36 +976,27 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 .maskot .kaca {{ fill: rgba(255,255,255,.35) !important; stroke: #e5b95c; stroke-width: 2.2; }}
 .maskot .gagang {{ fill: none !important; stroke: #e5b95c; stroke-width: 3; stroke-linecap: round; }}
 .maskot .tanya {{ font: 700 15px var(--font-mono); fill: var(--maroon); }}
-.maskot[data-ekspresi="menulis"] svg {{ animation: goyang .5s ease-in-out infinite; }}
-.maskot[data-ekspresi="mencari"] svg {{ animation: intip 1.6s ease-in-out infinite; }}
-.maskot[data-ekspresi="menolak"] svg {{ animation: geleng .6s ease-in-out 2; }}
-@keyframes ayun {{ 0%,100% {{ transform: translateY(0) rotate(-2deg); }} 50% {{ transform: translateY(-3px) rotate(2deg); }} }}
-@keyframes goyang {{ 0%,100% {{ transform: rotate(-6deg); }} 50% {{ transform: rotate(5deg); }} }}
-@keyframes intip {{ 0%,100% {{ transform: translateX(0) rotate(-3deg); }} 50% {{ transform: translateX(3px) rotate(3deg); }} }}
-@keyframes geleng {{ 0%,100% {{ transform: rotate(0); }} 25% {{ transform: rotate(-7deg); }} 75% {{ transform: rotate(7deg); }} }}
 
-.maskot-wrap {{ display: flex; align-items: flex-end; gap: 10px; }}
+.maskot-wrap {{ display: flex; align-items: center; gap: 10px; }}
 .maskot-bubble {{
-    position: relative;
     background: #fff;
     border: 1px solid #d9bcc6;
     border-left: 3px solid var(--maroon);
-    border-radius: var(--radius-kecil);
-    padding: 7px 12px;
-    font-size: .82rem;
+    border-radius: 4px 14px 14px 14px;
+    padding: 7px 13px;
+    font-size: .83rem;
     font-weight: 500;
     color: var(--teks);
     box-shadow: var(--bayangan);
-    margin-bottom: 8px;
 }}
 
-/* Kolom input */
-#composer-wrap {{ padding: 4px 18px 12px !important; gap: 6px !important; }}
+/* Kolom input & tombol pil proporsional */
+#composer-wrap {{ padding: 6px 18px 14px !important; gap: 8px !important; }}
 #composer {{
     border: 1.5px solid #d9bcc6;
-    border-radius: var(--radius);
-    padding: 6px !important;
-    gap: 6px !important;
+    border-radius: 999px;
+    padding: 5px 8px 5px 14px !important;
+    gap: 8px !important;
     align-items: center !important;
     flex-wrap: nowrap !important;
     background: #fff;
@@ -945,40 +1010,48 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
     border: none !important;
     box-shadow: none !important;
     background: transparent !important;
-    font-size: 15px !important;
-    padding: 8px 10px !important;
+    font-size: 14.5px !important;
+    padding: 6px 6px !important;
     font-family: var(--font-isi) !important;
+    min-height: 36px !important;
 }}
 #composer .block, #composer label {{ background: transparent !important; border: none !important; padding: 0 !important; }}
 #send-btn, #stop-btn {{
-    width: 38px !important;
-    height: 38px !important;
-    min-width: 38px !important;
-    max-width: 38px !important;
-    padding: 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 36px !important;
+    padding: 0 16px !important;
     flex: none !important;
-    border-radius: 10px !important;
+    border-radius: 999px !important;
     box-shadow: none !important;
-}}
-#send-btn {{
-    background: linear-gradient(135deg, var(--maroon-terang), var(--maroon-tua)) !important;
-    color: #fff !important;
-    border: none !important;
+    font-size: .82rem !important;
     font-weight: 700 !important;
+    letter-spacing: .01em;
+    white-space: nowrap !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    transition: background-color .15s ease, transform .12s ease;
 }}
-#send-btn:hover {{ filter: brightness(1.07); }}
 #stop-btn {{
-    background: var(--maroon-muda) !important;
+    background: #fdf6e6 !important;
     color: var(--maroon-tua) !important;
-    border: 1px solid #d9bcc6 !important;
-    font-size: .78rem !important;
-    font-weight: 700 !important;
+    border: 1px solid #dfb968 !important;
 }}
+#stop-btn:hover {{ background: #f7e8c3 !important; }}
+#send-btn {{
+    background: var(--maroon) !important;
+    color: #ffffff !important;
+    border: 1px solid var(--maroon-tua) !important;
+}}
+#send-btn:hover {{ background: var(--maroon-terang) !important; transform: translateY(-1px); }}
 .sesi-info, .sesi-info p {{
-    font-size: .74rem !important;
+    font-size: .8rem !important;
     color: var(--redup) !important;
     text-align: center;
-    margin: 0 !important;
+    margin: 2px 0 0 !important;
+    font-weight: 500 !important;
 }}
 
 /* ---------- Panel transparansi (Mode Demo) ---------- */
@@ -994,7 +1067,7 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
     color: var(--maroon-tua);
     margin: 2px 0 0;
 }}
-.muted {{ color: var(--redup); font-size: .77rem; }}
+.muted {{ color: var(--redup); font-size: .78rem; }}
 .tool-row {{
     display: flex;
     align-items: flex-start;
@@ -1007,16 +1080,16 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
 }}
 .tool-row .dot {{ width: 8px; height: 8px; border-radius: 50%; background: #c2aab2; flex: none; margin-top: 6px; }}
 .tool-row.berjalan {{ border-color: var(--maroon); background: var(--maroon-muda); }}
-.tool-row.berjalan .dot {{ background: var(--maroon); animation: denyut 1s infinite; }}
+.tool-row.berjalan .dot {{ background: var(--maroon); }}
 .tool-row.sukses {{ border-color: #7cc7b0; background: #f4fbf8; }}
 .tool-row.sukses .dot {{ background: var(--hijau); }}
 .tool-row.gagal {{ border-color: #f0a8a8; background: #fff6f6; }}
 .tool-row.gagal .dot {{ background: #c62828; }}
 .tool-row.menunggu {{ border-color: var(--emas); background: #fdf8ec; }}
-.tool-row.menunggu .dot {{ background: var(--emas); animation: denyut 1s infinite; }}
+.tool-row.menunggu .dot {{ background: var(--emas); }}
 .tool-row .nama {{ flex: 1; min-width: 0; }}
-.tool-row .nama code {{ font-size: .77rem; background: none; padding: 0; font-weight: 700; color: var(--maroon-tua); overflow-wrap: anywhere; }}
-.tool-row .desk {{ font-size: .74rem; color: var(--redup); }}
+.tool-row .nama code {{ font-size: .78rem; background: none; padding: 0; font-weight: 700; color: var(--maroon-tua); overflow-wrap: anywhere; }}
+.tool-row .desk {{ font-size: .75rem; color: var(--redup); }}
 .proto {{
     font-size: .72rem;
     font-weight: 700;
@@ -1027,11 +1100,9 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
     color: var(--maroon-tua);
 }}
 .proto.rag {{ background: #f9f0db; color: #7a5412; }}
-.status-label {{ font-size: .74rem; font-weight: 700; color: var(--redup); text-align: right; flex: none; max-width: 100px; }}
+.status-label {{ font-size: .75rem; font-weight: 700; color: var(--redup); text-align: right; flex: none; max-width: 100px; }}
 .tool-row.sukses .status-label {{ color: var(--hijau); }}
-@keyframes denyut {{ 0%,100% {{ opacity: 1 }} 50% {{ opacity: .3 }} }}
 
-/* Sitasi SOP */
 .src-card {{
     position: relative;
     border: 1px solid #dfc4cc;
@@ -1055,31 +1126,28 @@ body.mode-pelanggan #chatbot .thought-group {{ display: none !important; }}
     color: #fff;
     margin-right: 6px;
 }}
-.src-meta {{ font-size: .74rem; color: var(--redup); margin-top: 4px; }}
-.src-meta code {{ font-size: .73rem; color: var(--maroon-tua); }}
-.meter {{ margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: .74rem; color: var(--redup); }}
+.src-meta {{ font-size: .75rem; color: var(--redup); margin-top: 4px; }}
+.src-meta code {{ font-size: .74rem; color: var(--maroon-tua); }}
+.meter {{ margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: .75rem; color: var(--redup); }}
 .meter .bar {{ flex: 1; height: 7px; border-radius: 99px; background: var(--maroon-muda); overflow: hidden; }}
 .meter .bar > span {{
     display: block;
     height: 100%;
     border-radius: 99px;
-    background: linear-gradient(90deg, var(--maroon-terang), var(--maroon-tua));
+    background: var(--maroon);
 }}
 .meter b {{ font-family: var(--font-mono); color: var(--maroon-tua); font-weight: 700; }}
 .src-body {{ padding: 8px 12px 12px; font-size: .81rem; line-height: 1.6; border-top: 1px dashed var(--garis); }}
 .stabilo {{
-    background: linear-gradient(transparent 12%, #f7e39c 12%, #f7e39c 88%, transparent 88%) no-repeat 0 0 / 0% 100%;
+    background: #f7e39c;
     color: var(--teks);
-    padding: 0 2px;
-    box-decoration-break: clone;
-    -webkit-box-decoration-break: clone;
+    padding: 1px 3px;
+    border-radius: 3px;
 }}
-details[open] .stabilo {{ animation: stabilo .9s ease-out .08s forwards; }}
-@keyframes stabilo {{ to {{ background-size: 100% 100%; }} }}
 
 #jejak-acc {{ border: 1px solid var(--garis) !important; border-radius: var(--radius-kecil) !important; }}
-#jejak-acc .label-wrap {{ font-size: .79rem !important; padding: 8px 10px !important; }}
-#jejak-acc .json-holder, #jejak-acc pre {{ font-family: var(--font-mono) !important; font-size: .74rem !important; }}
+#jejak-acc .label-wrap {{ font-size: .8rem !important; padding: 8px 10px !important; }}
+#jejak-acc .json-holder, #jejak-acc pre {{ font-family: var(--font-mono) !important; font-size: .75rem !important; }}
 
 @media (max-width: 1100px) {{
     #shell {{ flex-wrap: wrap !important; }}
@@ -1088,11 +1156,7 @@ details[open] .stabilo {{ animation: stabilo .9s ease-out .08s forwards; }}
 """
 
 
-# ---------------------------------------------------------------------------
-# Inisialisasi sistem (dijalankan sekali saat aplikasi diluncurkan)
-# ---------------------------------------------------------------------------
 def siapkan_sistem() -> dict[str, tuple[bool, str]]:
-    """Menyiapkan & memanaskan seluruh subsistem agar pertanyaan pertama tidak lambat."""
     from ecommerce_cs_ai_agent import mcp_server, search_engine
     from ecommerce_cs_ai_agent.agent_core import _run_async
     from ecommerce_cs_ai_agent.init_db import init_database
@@ -1120,7 +1184,6 @@ def siapkan_sistem() -> dict[str, tuple[bool, str]]:
     try:
         koleksi = search_engine._load_chroma_collection()
         search_engine._load_bm25_index()
-        search_engine.embed_query("pemanasan model embedding")
         status["Knowledge Base"] = (True, f"ChromaDB · {koleksi.count()} chunk SOP")
     except Exception as exc:  # pragma: no cover
         status["Knowledge Base"] = (False, f"gagal: {exc}")
@@ -1149,9 +1212,6 @@ def render_status_sistem(status: dict[str, tuple[bool, str]]) -> str:
     return f'<div class="status-bar">{"".join(chips)}</div>'
 
 
-# ---------------------------------------------------------------------------
-# Komponen tampilan (fungsi murni, mudah diuji)
-# ---------------------------------------------------------------------------
 def _teks_konten(konten: Any) -> str:
     if isinstance(konten, str):
         return konten
@@ -1399,7 +1459,7 @@ def daftar_dokumen_sop() -> list[tuple[str, str, str]]:
         for kata in ("Sop", "Sla", "Faq"):
             rapi = re.sub(rf"\b{kata}\b", kata.upper(), rapi)
         rapi = re.sub(r"\bDan\b", "dan", rapi)
-        rapi = re.sub(r"\s*\(Frequently Asked Questions\)|\s*Platform Sekolahmart", "", rapi).strip()
+        rapi = re.sub(r"\s*FrequentlyAskedQuestions|\s*Platform Sekolahmart", "", rapi).strip()
         hasil.append((rapi, kb.KATEGORI.get(path.stem, "Umum"), path.name))
     return hasil
 
@@ -1409,9 +1469,6 @@ def tampilkan_chat(pesan: str, riwayat: list[dict] | None):
     return gr.update(visible=not mulai), gr.update(visible=mulai)
 
 
-# ---------------------------------------------------------------------------
-# Render panel transparansi
-# ---------------------------------------------------------------------------
 def _ringkas_nilai(nilai: Any, batas: int = 160) -> str:
     teks = json.dumps(nilai, ensure_ascii=False, default=str)
     return teks if len(teks) <= batas else teks[:batas] + " …"
@@ -1528,9 +1585,6 @@ def render_sesi(agen: Any) -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Logika percakapan
-# ---------------------------------------------------------------------------
 def _buat_agen() -> tuple[Any | None, str | None]:
     try:
         agen = EduDeskAgent(verbose=False, wajib_konfirmasi=True)
@@ -1603,6 +1657,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
     )
     idx_jawaban: int | None = None
     buffer = ""
+    sejak_yield = time.perf_counter()
     di_luar_domain = False
     tool_sukses = False
     mulai = time.perf_counter()
@@ -1634,6 +1689,9 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                 buffer += ev["teks"]
                 _set_jawaban(buffer)
                 ekspresi, mikro = "menulis", MIKROKOPI["menulis"]
+                if (time.perf_counter() - sejak_yield) < 0.045:
+                    continue
+                sejak_yield = time.perf_counter()
             elif tipe == "retry" and ev["jenis"] == "fallback_non_stream":
                 langkah.append({
                     "jenis": "retry",
@@ -1725,6 +1783,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                     ekspresi = "menolak" if menolak else "senang"
                     mikro = MIKROKOPI[ekspresi]
             _perbarui_jejak()
+            sejak_yield = time.perf_counter()
             yield _keluaran(riwayat, agen, sumber, alat, agen.last_trace, maskot=render_maskot(ekspresi, mikro))
     except Exception as exc:  # pragma: no cover
         _set_jawaban(
@@ -1803,8 +1862,54 @@ def simpan_umpan_balik(data: gr.LikeData, riwayat: list[dict] | None):
 
 
 # ---------------------------------------------------------------------------
-# Riwayat sesi & chip aksi kontekstual
+# Rename room, edit pesan terakhir & riwayat sesi
 # ---------------------------------------------------------------------------
+def _indeks_pesan_user_terakhir(riwayat: list[dict] | None) -> int | None:
+    if not riwayat:
+        return None
+    for i in range(len(riwayat) - 1, -1, -1):
+        m = riwayat[i]
+        if isinstance(m, dict) and m.get("role") == "user":
+            return i
+    return None
+
+
+def buka_editor_pesan_terakhir(riwayat: list[dict] | None):
+    idx = _indeks_pesan_user_terakhir(riwayat)
+    if idx is None:
+        return gr.update(visible=False), ""
+    teks = _teks_konten(riwayat[idx].get("content"))
+    return gr.update(visible=True), teks
+
+
+def simpan_nama_room(nama_baru: str, riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None, aktif: str | None):
+    bersih = " ".join((nama_baru or "").split()).strip()
+    daftar = list(daftar or [])
+    if not bersih:
+        return daftar, aktif, gr.update(), gr.update(), ""
+    sekarang = datetime.now()
+    entri = next((s for s in daftar if str(s["id"]) == str(aktif)), None)
+    if entri is None:
+        aktif = str(max((int(s["id"]) for s in daftar), default=0) + 1)
+        daftar.insert(0, {
+            "id": aktif,
+            "judul": bersih[:48],
+            "waktu": sekarang,
+            "riwayat": list(riwayat or []),
+            "agen": agen,
+        })
+    else:
+        entri["judul"] = bersih[:48]
+        entri["waktu"] = sekarang
+    return (
+        daftar,
+        aktif,
+        gr.update(choices=pilihan_riwayat(daftar), value=aktif),
+        render_judul(bersih[:48]),
+        "",
+    )
+
+
 def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None, aktif: str | None):
     daftar = list(daftar or [])
     saran = hitung_saran(agen)
@@ -1824,6 +1929,7 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
             entri.update(riwayat=list(riwayat or []), agen=agen, waktu=sekarang)
     judul = next((s["judul"] for s in daftar if str(s["id"]) == str(aktif)), "Percakapan baru")
     ada_jawaban = bool(riwayat) and isinstance(riwayat[-1], dict) and riwayat[-1].get("role") == "assistant"
+    bisa_edit = _indeks_pesan_user_terakhir(riwayat) is not None and not getattr(agen, "aksi_menunggu", None)
     return (
         daftar,
         aktif,
@@ -1831,16 +1937,31 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
         render_judul(judul),
         [isi for _, isi in saran],
         gr.update(visible=ada_jawaban and agen is not None and not getattr(agen, "aksi_menunggu", None)),
+        gr.update(visible=bisa_edit),
         *[gr.update(value=label) for label, _ in saran],
     )
+
+
+def kirim_edit_pesan(teks_edit: str, riwayat: list[dict] | None, agen: Any):
+    bersih = (teks_edit or "").strip()
+    riwayat_potong = list(riwayat or [])
+    idx = _indeks_pesan_user_terakhir(riwayat_potong)
+    if not bersih or idx is None:
+        yield from stream_chat("", riwayat_potong, agen, hitung_rute=True)
+        return
+    riwayat_potong = riwayat_potong[:idx]
+    agen_baru, _ = _buat_agen()
+    agen_dipakai = agen_baru if agen_baru is not None else agen
+    yield from stream_chat(bersih, riwayat_potong, agen_dipakai, hitung_rute=True)
 
 
 def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
     entri = next((s for s in (daftar or []) if str(s["id"]) == str(pilihan)), None)
     if entri is None:
-        return (gr.update(),) * 12
+        return (gr.update(),) * 13
     agen = entri["agen"]
     aksi = getattr(agen, "aksi_menunggu", None)
+    bisa_edit = _indeks_pesan_user_terakhir(entri["riwayat"]) is not None and not aksi
     return (
         entri["riwayat"],
         agen,
@@ -1854,6 +1975,7 @@ def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
         render_sesi(agen),
         gr.update(visible=bool(aksi)),
         render_hitl(aksi),
+        gr.update(visible=bisa_edit),
     )
 
 
@@ -1862,9 +1984,6 @@ def ganti_mode(mode: str):
     return gr.update(visible=demo), gr.update(visible=demo), gr.update(visible=False), False
 
 
-# ---------------------------------------------------------------------------
-# Tata letak
-# ---------------------------------------------------------------------------
 def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
     model = (status or {}).get("LLM", (True, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL))[1]
     with gr.Blocks(title="EduDesk AI — Asisten Layanan Pelanggan SekolahMart", fill_width=True) as demo:
@@ -1877,8 +1996,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         isi_ke_input: list[tuple[gr.Button, str]] = []
 
         with gr.Row(elem_id="shell", equal_height=True):
-            # ---------------- Sidebar ----------------
-            with gr.Column(scale=0, min_width=276, elem_id="sidebar") as sidebar_col:
+            with gr.Column(scale=0, min_width=282, elem_id="sidebar") as sidebar_col:
                 gr.HTML(
                     f'<div class="brand"><div class="logo">{_SVG_MASKOT}</div><div>'
                     '<div class="nama">EduDesk AI</div><div class="sub">CS Copilot · SekolahMart</div></div></div>'
@@ -1886,6 +2004,15 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 with gr.Tabs():
                     with gr.Tab("Obrolan"):
                         reset_btn = gr.Button("+ Percakapan Baru", elem_id="new-chat")
+                        with gr.Column(elem_classes=["rename-box"]):
+                            gr.HTML('<div class="label-kecil">Ubah Nama Room</div>')
+                            rename_input = gr.Textbox(
+                                placeholder="Contoh: Cek Pesanan SM-1002",
+                                show_label=False,
+                                container=False,
+                                elem_id="rename-input",
+                            )
+                            rename_btn = gr.Button("Simpan Nama Room", elem_id="rename-btn", size="sm")
                         gr.HTML('<div class="label-kecil">Riwayat Percakapan</div>')
                         riwayat_radio = gr.Radio(
                             choices=[], value=None, show_label=False, container=False, elem_id="riwayat"
@@ -1912,7 +2039,6 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             isi_ke_input.append((tombol, CONTOH_ALAT[nama]))
                 gr.HTML(render_infra(status))
 
-            # ---------------- Percakapan ----------------
             with gr.Column(scale=1, min_width=440, elem_id="main"):
                 with gr.Row(elem_id="topbar"):
                     sidebar_btn = gr.Button("☰", elem_classes=["ikon-btn"], scale=0, min_width=34)
@@ -1945,18 +2071,29 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                         chatbot = gr.Chatbot(
                             show_label=False,
                             elem_id="chatbot",
-                            height="calc(100vh - 400px)",
-                            min_height=360,
+                            height="calc(100vh - 430px)",
+                            min_height=330,
                             feedback_options=["Like", "Dislike"],
                             buttons=["copy"],
                             autoscroll=True,
                             avatar_images=(None, str(REPO_ROOT / "assets" / "avatar_agen.svg")),
                         )
                         with gr.Row(elem_id="saran", visible=False) as saran_row:
+                            edit_open_btn = gr.Button("✎ Edit Pesan Terakhir", elem_id="edit-open-btn", size="sm", visible=False)
                             saran_btns = [
                                 gr.Button(label, elem_classes=["chip-btn"], size="sm")
                                 for label, _ in hitung_saran(None)
                             ]
+                        with gr.Row(elem_id="edit-bar", visible=False) as edit_row:
+                            edit_msg_box = gr.Textbox(
+                                placeholder="Ubah pesan yang baru saja Anda kirim…",
+                                show_label=False,
+                                container=False,
+                                scale=1,
+                                elem_id="edit-msg-box",
+                            )
+                            edit_save_btn = gr.Button("Kirim Ulang", elem_id="edit-save-btn", scale=0, min_width=0)
+                            edit_cancel_btn = gr.Button("Batal", elem_id="edit-cancel-btn", scale=0, min_width=0)
                     with gr.Group(visible=False, elem_classes=["hitl-box"]) as hitl_group:
                         hitl_html = gr.HTML()
                         with gr.Row(elem_id="hitl-tombol"):
@@ -1973,11 +2110,10 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             autofocus=True,
                             max_lines=4,
                         )
-                        stop_btn = gr.Button("Stop", elem_id="stop-btn", scale=0, min_width=44)
-                        send_btn = gr.Button("Kirim", elem_id="send-btn", scale=0, min_width=56)
+                        stop_btn = gr.Button("Hentikan", elem_id="stop-btn", scale=0, min_width=0)
+                        send_btn = gr.Button("Kirim ➔", elem_id="send-btn", scale=0, min_width=0)
                     sesi_md = gr.Markdown(render_sesi(None), elem_classes=["sesi-info"])
 
-            # ---------------- Panel transparansi (Mode Demo) ----------------
             with gr.Column(scale=0, min_width=318, elem_id="inspector", visible=False) as panel_col:
                 gr.HTML(
                     '<div class="panel-title">Dokumen Rujukan SOP</div>'
@@ -1989,35 +2125,62 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 with gr.Accordion("{ } Jejak Lengkap (JSON Mentah)", open=False, elem_id="jejak-acc"):
                     jejak_json = gr.JSON(value=[], label="agent.last_trace")
 
-        # ---------------- Event ----------------
         for tombol, isi in isi_ke_input:
             tombol.click(fn=lambda s=isi: s, inputs=None, outputs=msg_input, queue=False)
         for i, tombol in enumerate(saran_btns):
             tombol.click(fn=lambda daftar, i=i: daftar[i], inputs=saran_state, outputs=msg_input, queue=False)
         msg_input.input(None, None, None, js=JS_MENGETIK)
 
+        rename_btn.click(
+            simpan_nama_room,
+            [rename_input, chatbot, agent_state, daftar_sesi, sesi_aktif],
+            [daftar_sesi, sesi_aktif, riwayat_radio, judul_html, rename_input],
+            queue=False,
+        )
+
+        edit_open_btn.click(
+            buka_editor_pesan_terakhir,
+            [chatbot],
+            [edit_row, edit_msg_box],
+            queue=False,
+        )
+        edit_cancel_btn.click(
+            lambda: (gr.update(visible=False), ""),
+            None,
+            [edit_row, edit_msg_box],
+            queue=False,
+        )
+
         keluaran = [
             chatbot, msg_input, agent_state, sumber_html, alat_html, jejak_json,
             hitl_group, hitl_html, sesi_md, maskot_html, routing_html,
         ]
         tampilan = [hero_col, chat_col]
-        keluaran_sesi = [daftar_sesi, sesi_aktif, riwayat_radio, judul_html, saran_state, saran_row, *saran_btns]
+        keluaran_sesi = [
+            daftar_sesi, sesi_aktif, riwayat_radio, judul_html,
+            saran_state, saran_row, edit_open_btn, *saran_btns,
+        ]
 
-        def _sembunyikan_saran():
-            return gr.update(visible=False)
+        def _sembunyikan_saran_dan_edit():
+            return gr.update(visible=False), gr.update(visible=False), ""
 
         for pemicu in (send_btn.click, msg_input.submit):
             pemicu(tampilkan_chat, [msg_input, chatbot], tampilan, queue=False)
-            pemicu(_sembunyikan_saran, None, saran_row, queue=False)
+            pemicu(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
+
+        edit_save_btn.click(tampilkan_chat, [edit_msg_box, chatbot], tampilan, queue=False)
+        edit_save_btn.click(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
+
         e_kirim = send_btn.click(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
         e_enter = msg_input.submit(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
+        e_edit = edit_save_btn.click(kirim_edit_pesan, [edit_msg_box, chatbot, agent_state], keluaran, trigger_mode="once")
         e_setuju = setujui_btn.click(setujui_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         e_batal = batal_btn.click(batalkan_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
-        for ev in (e_kirim, e_enter, e_setuju, e_batal):
+        for ev in (e_kirim, e_enter, e_edit, e_setuju, e_batal):
             ev.then(simpan_sesi, [chatbot, agent_state, daftar_sesi, sesi_aktif], keluaran_sesi, queue=False)
         stop_btn.click(
             tandai_dihentikan, [chatbot], [chatbot, maskot_html],
-            cancels=[e_kirim, e_enter, e_setuju, e_batal],
+            cancels=[e_kirim, e_enter, e_edit, e_setuju, e_batal],
         )
 
         reset_btn.click(reset_sesi, None, keluaran).then(
@@ -2028,9 +2191,11 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 gr.update(visible=True),
                 gr.update(visible=False),
                 gr.update(visible=False),
+                gr.update(visible=False),
+                gr.update(visible=False),
             ),
             [daftar_sesi],
-            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row],
+            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row, edit_row, edit_open_btn],
             queue=False,
         )
         riwayat_radio.input(
@@ -2038,10 +2203,10 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
             [riwayat_radio, daftar_sesi],
             [
                 chatbot, agent_state, sesi_aktif, judul_html, hero_col, chat_col,
-                sumber_html, alat_html, jejak_json, sesi_md, hitl_group, hitl_html,
+                sumber_html, alat_html, jejak_json, sesi_md, hitl_group, hitl_html, edit_open_btn,
             ],
             queue=False,
-        ).then(_sembunyikan_saran, None, saran_row, queue=False)
+        ).then(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
 
         mode_radio.change(
             ganti_mode, [mode_radio], [routing_html, panel_btn, panel_col, panel_tampil],
