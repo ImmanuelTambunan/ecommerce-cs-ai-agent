@@ -119,7 +119,7 @@ ecommerce-cs-ai-agent/
 │   ├── test_chunking.py                # 7 unit test algoritma word-aware chunking
 │   ├── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
 │   ├── test_milestone4.py              # 23 unit test MCP, aturan retur, data simulasi, RAG, loop ReAct, & retry API
-│   └── test_milestone5.py              # 16 unit test streaming, human-in-the-loop, Stop, & dashboard Gradio end-to-end
+│   └── test_milestone5.py              # 23 unit test streaming, human-in-the-loop, Stop, routing CSP/UCS, & dashboard Gradio end-to-end
 ├── app.py                              # Milestone 5: Dashboard web Gradio EduDesk AI
 ├── .env.example                        # Contoh konfigurasi GEMINI_API_KEY & GEMINI_MODEL
 ├── .gitignore
@@ -349,7 +349,7 @@ tests\test_milestone4.py .......................                         [ 64%]
 tests\test_milestone5.py ................                                [ 91%]
 tests\test_solver.py .....                                               [100%]
 
-============================= 62 passed =============================
+============================= 69 passed =============================
 ```
 
 Pengujian **tidak bergantung pada state lokal**: `tests/conftest.py` membangun index ChromaDB di folder sementara

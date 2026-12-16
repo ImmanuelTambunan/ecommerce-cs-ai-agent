@@ -230,7 +230,7 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert "sop_tukar_ukuran.txt" in sumber and "src-card" in sumber
     assert "cek_status_pesanan" in alat and "Sukses" in alat
     assert len(jejak) == 3 and hitl["visible"] is False
-    assert "1 pesan pelanggan" in sesi
+    assert "1 giliran pelanggan" in sesi
     assert 'data-ekspresi="senang"' in maskot  # maskot ikut berubah ekspresi
     assert "Jalur: L2 Transaksi" in rute  # routing CSP/UCS Milestone 1-2
 
@@ -246,7 +246,7 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert hitl["visible"] is False
     assert riwayat[-1]["content"] == "Pengajuan RET-1 berhasil dibuat."
     assert _jumlah_retur(db_sementara) == 1
-    assert "3 pesan pelanggan" in sesi  # memori multi-turn terjaga
+    assert "3 giliran pelanggan" in sesi  # memori multi-turn terjaga
 
 
 def test_dashboard_tanpa_api_key_tidak_crash(monkeypatch):
@@ -276,7 +276,7 @@ def test_dashboard_menampilkan_error_api_dengan_jelas():
     agen, _ = _agen([sibuk, sibuk, sibuk])
     riwayat, *_ = _jalankan(app.stream_chat("Halo", [], agen))
     assert "sedang sibuk" in riwayat[-1]["content"]
-    assert "Error API" in riwayat[1]["content"] and "percobaan ulang" in riwayat[1]["content"]
+    assert "Error API" in riwayat[1]["content"] and "percobaan ke-" in riwayat[1]["content"]
 
 
 def test_render_sumber_aman_dari_html_dan_menampilkan_skor():
@@ -289,11 +289,13 @@ def test_render_sumber_aman_dari_html_dan_menampilkan_skor():
 
 
 def test_ringkas_observasi():
-    assert "menunggu persetujuan" in app._ringkas_observasi("buat_pengajuan_retur", {"menunggu_konfirmasi": True})
+    assert "menunggu konfirmasi persetujuan" in app._ringkas_observasi(
+        "buat_pengajuan_retur", {"menunggu_konfirmasi": True}
+    ).lower()
     assert "di luar domain" in app._ringkas_observasi(
         "cari_sop", {"ditemukan": False, "skor_tertinggi": 0.2, "threshold": 0.35}
     )
-    assert app._ringkas_observasi("cek_stok", {"sukses": False, "error": "tidak ditemukan"}).startswith("❌")
+    assert app._ringkas_observasi("cek_stok", {"sukses": False, "error": "tidak ditemukan"}).startswith("[ERR]")
 
 
 def test_tombol_hentikan_menutup_jejak_pending():
@@ -333,7 +335,7 @@ def test_stream_gagal_tak_terduga_dialihkan_ke_non_stream():
     assert events[-1] == {"tipe": "final", "teks": "Jawaban mode biasa."}
     riwayat, *_ = _jalankan(app.stream_chat("Halo", [], EduDeskAgent(
         client=SimpleNamespace(models=_ModelsStreamRusak([])), verbose=False, retry_delays=(0, 0))))
-    assert "dialihkan otomatis ke mode non-streaming" in riwayat[1]["content"]
+    assert "beralih ke mode standar" in riwayat[1]["content"]
     assert riwayat[-1]["content"] == "Jawaban mode biasa."
 
 
@@ -360,7 +362,8 @@ def test_simpan_dan_muat_sesi_riwayat():
     assert aktif == "1" and len(daftar) == 1 and "Pesanan SM-1002" in judul
     assert radio["choices"][0][1] == "1"
     assert "ukuran XL" in saran[1]  # saran lanjutan mengikuti ukuran pesanan (L -> XL)
-    assert "Ajukan tukar ukuran" in [x["value"] for x in _[1:]]
+    # label chip aksi = keluaran gr.update yang punya "value" (urutannya bisa bertambah)
+    assert "Ajukan tukar ukuran" in [x["value"] for x in _ if isinstance(x, dict) and "value" in x]
 
     # giliran berikutnya memperbarui sesi yang sama, bukan membuat sesi baru
     daftar, aktif, *_ = app.simpan_sesi(riwayat + [{"role": "user", "content": "lagi"}], agen, daftar, aktif)
@@ -412,8 +415,8 @@ def test_routing_csp_ucs_milestone_1_2():
 def test_banner_musiman_dan_chip_retur():
     from datetime import date
 
-    assert "tahun ajaran baru" in app.banner_musiman(date(2026, 7, 10))
-    assert "semester genap" in app.banner_musiman(date(2026, 12, 16))
+    assert "tahun ajaran baru" in app.banner_musiman(date(2026, 7, 10)).lower()
+    assert "semester genap" in app.banner_musiman(date(2026, 12, 16)).lower()
     assert app.banner_musiman(date(2026, 3, 1)) == ""
 
     class _Agen:
