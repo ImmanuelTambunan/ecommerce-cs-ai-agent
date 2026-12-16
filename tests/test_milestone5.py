@@ -214,9 +214,10 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
         wajib_konfirmasi=True,
     )
 
-    riwayat, teks, agen_out, sumber, alat, jejak, hitl, hitl_md, sesi = _jalankan(
-        app.stream_chat("SM-1002 kekecilan, apa syarat tukar ukuran?", [], agen)
-    )
+    semua = list(app.stream_chat("SM-1002 kekecilan, apa syarat tukar ukuran?", [], agen))
+    riwayat, teks, agen_out, sumber, alat, jejak, hitl, hitl_md, sesi, maskot, _ = semua[-1]
+    # routing dikirim sekali di awal giliran (tidak diulang setiap token)
+    rute = next(k[10] for k in semua if isinstance(k[10], str))
     assert teks == "" and agen_out is agen
     assert riwayat[0] == {"role": "user", "content": "SM-1002 kekecilan, apa syarat tukar ukuran?"}
     jejak_msg = riwayat[1]
@@ -230,13 +231,18 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert "cek_status_pesanan" in alat and "Sukses" in alat
     assert len(jejak) == 3 and hitl["visible"] is False
     assert "1 pesan pelanggan" in sesi
+    assert 'data-ekspresi="senang"' in maskot  # maskot ikut berubah ekspresi
+    assert "Jalur: L2 Transaksi" in rute  # routing CSP/UCS Milestone 1-2
 
-    riwayat, *_, hitl, hitl_md, sesi = _jalankan(app.stream_chat("Tolong ajukan tukar ke XL", riwayat, agen))
+    keluar = _jalankan(app.stream_chat("Tolong ajukan tukar ke XL", riwayat, agen))
+    riwayat, hitl, hitl_md, maskot = keluar[0], keluar[6], keluar[7], keluar[9]
+    assert 'data-ekspresi="menunggu"' in maskot and "Slip Persetujuan" in hitl_md
     assert hitl["visible"] is True
     assert "buat_pengajuan_retur" in hitl_md and "SM-1002" in hitl_md
     assert _jumlah_retur(db_sementara) == 0
 
-    riwayat, _, _, _, alat, _, hitl, _, sesi = _jalankan(app.setujui_aksi(riwayat, agen))
+    riwayat, _, _, _, alat, _, hitl, _, sesi, _, rute = _jalankan(app.setujui_aksi(riwayat, agen))
+    assert rute == app.gr.update()  # persetujuan tidak menghitung ulang routing
     assert hitl["visible"] is False
     assert riwayat[-1]["content"] == "Pengajuan RET-1 berhasil dibuat."
     assert _jumlah_retur(db_sementara) == 1
@@ -291,7 +297,7 @@ def test_ringkas_observasi():
 
 
 def test_tombol_hentikan_menutup_jejak_pending():
-    riwayat = app.tandai_dihentikan(
+    riwayat, maskot = app.tandai_dihentikan(
         [{"role": "user", "content": "x"}, {"role": "assistant", "content": "…", "metadata": {"title": "t", "status": "pending"}}]
     )
     assert riwayat[1]["metadata"]["status"] == "done"
@@ -354,6 +360,7 @@ def test_simpan_dan_muat_sesi_riwayat():
     assert aktif == "1" and len(daftar) == 1 and "Pesanan SM-1002" in judul
     assert radio["choices"][0][1] == "1"
     assert "ukuran XL" in saran[1]  # saran lanjutan mengikuti ukuran pesanan (L -> XL)
+    assert "Ajukan tukar ukuran" in [x["value"] for x in _[1:]]
 
     # giliran berikutnya memperbarui sesi yang sama, bukan membuat sesi baru
     daftar, aktif, *_ = app.simpan_sesi(riwayat + [{"role": "user", "content": "lagi"}], agen, daftar, aktif)
@@ -371,10 +378,57 @@ def test_kartu_pesanan_aman_dan_lengkap():
     )
     assert "&lt;b&gt;Siti" in kartu and "<b>Siti" not in kartu
     assert "Rp95.000" in kartu and "8 Desember 2026" in kartu and "Belum diterima" in kartu
-    assert 'class="oc-badge selesai"' in kartu
+    assert 'class="stempel selesai">SELESAI' in kartu  # stempel miring menggantikan badge
 
 
 def test_daftar_dokumen_sop_untuk_tab_sop():
     dokumen = app.daftar_dokumen_sop()
     assert len(dokumen) >= 10
     assert any("SOP" in judul and berkas == "sop_tukar_ukuran.txt" for judul, _, berkas in dokumen)
+
+
+def test_routing_csp_ucs_milestone_1_2():
+    from ecommerce_cs_ai_agent.routing import rutekan_pesan
+
+    cek = rutekan_pesan("Halo, tolong cek status pesanan SM-1002 saya.")
+    assert cek.level == "L2" and cek.label == "Transaksi"
+    assert cek.jalur == ["Diterima", "Level_1", "Level_2", "Selesai"] and cek.estimasi_menit == 32
+    assert "," in cek.confidence_id  # koma desimal ala Indonesia
+
+    luar = rutekan_pesan("Bagaimana cara membuat kue bolu pandan yang empuk?")
+    assert luar.level == "L1" and luar.confidence < 0.6  # confidence rendah -> L3 dicoret oleh CSP
+
+    cacat = rutekan_pesan("Saya mau retur tas dari pesanan SM-1003 karena resletingnya rusak.")
+    assert cacat.kategori == "Cacat_Produk" and cacat.level != "L1"  # C_kategori Milestone 2
+
+    # tanpa ID pesanan: pertanyaan aturan -> L1 (SOP), permintaan aksi -> L2 (transaksi)
+    assert rutekan_pesan("Apa syarat tukar ukuran seragam?").level == "L1"
+    assert rutekan_pesan("Tolong ajukan tukar ke XL").level == "L2"
+
+    html_rute = app.render_routing(cek)
+    assert "Jalur: L2 Transaksi" in html_rute and 'class="tepi aktif"' in html_rute
+
+
+def test_banner_musiman_dan_chip_retur():
+    from datetime import date
+
+    assert "tahun ajaran baru" in app.banner_musiman(date(2026, 7, 10))
+    assert "semester genap" in app.banner_musiman(date(2026, 12, 16))
+    assert app.banner_musiman(date(2026, 3, 1)) == ""
+
+    class _Agen:
+        _konteks_terakhir = "retur"
+        _pesanan_terakhir = {"id_pesanan": "SM-1002", "status": "Selesai"}
+
+    label = [x for x, _ in app.hitung_saran(_Agen())]
+    assert label[0] == "Lacak resi"  # setelah retur muncul "Lacak resi"
+
+
+def test_catatan_tempel_dan_maskot():
+    catatan = app.render_catatan(
+        [{"jenis": "thought", "label": "💭 Thought 1", "isi": "x"}, {"jenis": "action", "label": "🛠️ Action 1", "isi": "y"}]
+    )
+    assert catatan.count("ct-baris") == 2 and catatan.count(" baru") == 1  # hanya baris terbaru yang dianimasikan
+    assert " baru" not in app.render_catatan([{"jenis": "final", "label": "✅", "isi": ""}], selesai=True)
+    assert 'id="maskot"' in app.render_maskot("mencari") and 'id="maskot"' not in app.render_maskot(live=False)
+    assert "&lt;b&gt;" in app.render_maskot("siaga", "<b>x</b>")
