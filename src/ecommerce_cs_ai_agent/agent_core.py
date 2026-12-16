@@ -21,7 +21,8 @@ from google.genai import types
 from .mcp_server import mcp as store_mcp_server
 from .rag_tool import cari_sop
 
-load_dotenv()
+# override=True: nilai di .env proyek selalu menang atas environment variable Windows yang lama
+load_dotenv(override=True)
 
 DEFAULT_MODEL = "gemini-3.5-flash"  # sesuai ketentuan Tugas 4 (Gemini 2.5 Flash)
 MAX_ITERATIONS = 8  # cukup untuk skenario status + SOP + stok + retur + 1x koreksi diri
