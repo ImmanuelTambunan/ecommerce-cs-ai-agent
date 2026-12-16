@@ -47,9 +47,9 @@ flowchart LR
 | Sidebar · tab SOP & Alat | Daftar 14 dokumen SOP dan 4 alat agen, masing-masing dengan contoh pertanyaan | Pengguna tahu apa yang bisa ditanyakan dan alat apa yang dipakai agen |
 | Kotak *Infrastruktur Agen* | Status LLM, SQLite, ChromaDB, dan MCP | Pengguna langsung tahu apakah sistem siap sebelum bertanya |
 | Layar kosong *Mulai dari sini* | Maskot, sapaan, dan 8 kartu skenario | Mengurangi kebingungan di awal; kartu hanya **mengisi** kolom pesan sehingga pengguna bisa menyunting sebelum mengirim |
-| Ruang chat | Dialog, kartu detail pesanan, jawaban streaming, chip aksi kontekstual | Alur utama berada di satu tempat |
+| Ruang chat | Dialog, kartu detail pesanan, jawaban streaming dengan chip sitasi, kartu *Rujukan SOP*, chip aksi kontekstual | Alur utama dan bukti jawabannya berada di satu tempat |
 | Slip persetujuan | Muncul hanya saat agen ingin mengubah data | Keputusan penting tetap di tangan manusia |
-| Panel transparansi (Mode Demo) | Sitasi SOP, status alat, JSON jejak mentah | Bukti transparansi dipisahkan dari percakapan agar chat tetap bersih; tertutup secara default |
+| Panel transparansi (Mode Demo) | Sitasi SOP, status alat, JSON jejak mentah | Bukti teknis dipisahkan dari percakapan agar chat tetap bersih; tidak tampil di Mode Pelanggan dan langsung terbuka saat beralih ke Mode Demo |
 
 **Mode Pelanggan vs Mode Demo.** Mode Pelanggan (bawaan) hanya menampilkan chat yang bersih, seperti produk sungguhan. Mode Demo menampilkan catatan penalaran agen, routing CSP/UCS, dan panel transparansi untuk keperluan audit dan presentasi.
 
@@ -63,7 +63,7 @@ flowchart LR
 
 **Bahasa dan umpan balik visual.** Maskot pensil berganti ekspresi sesuai kerja agen (menyimak saat pengguna mengetik, mencari saat memanggil SOP atau database, menulis saat jawaban dialirkan, menunggu saat butuh persetujuan, menolak saat pertanyaan di luar domain). Gelembung bicaranya memakai bahasa yang hangat, misalnya *"Bentar ya, aku cek gudang dulu…"*. Chip aksi kontekstual menyarankan langkah berikutnya: setelah cek pesanan muncul *Ajukan tukar ukuran*, setelah retur muncul *Lacak resi*.
 
-**Tipografi dan aksesibilitas.** Judul memakai Bricolage Grotesque, isi chat Plus Jakarta Sans 15 px dengan *line-height* 1,55, serta ID, nama alat, dan JSON memakai JetBrains Mono. Ukuran label minimal 12 px dan warna teks kecil dibuat cukup kontras. Tata letak berubah menjadi satu kolom pada layar sempit. **[ISI tangkapan layar layar sempit, opsional]**
+**Tipografi dan aksesibilitas.** Judul memakai Bricolage Grotesque, isi chat Plus Jakarta Sans 15 px dengan *line-height* 1,55, serta ID, nama alat, dan JSON memakai JetBrains Mono. Ukuran label minimal 12 px dan warna teks kecil dibuat cukup kontras. Tata letak responsif: di bawah 1100 px kolom menumpuk dengan area obrolan tetap paling atas, dan di bawah 760 px (ponsel) kartu skenario, tombol Kirim/Hentikan, dan slip persetujuan menjadi satu kolom yang mudah disentuh. **[ISI tangkapan layar tampilan ponsel, opsional]**
 
 ## 4. Kelengkapan Fitur Cerdas & Transparansi
 
@@ -73,7 +73,7 @@ flowchart LR
 | **Streaming respons** | `generate_content_stream` dari SDK `google-genai`. Potongan teks diteruskan sebagai event `token` dan langsung ditambahkan ke gelembung jawaban. Teks yang ternyata hanya pengantar sebelum pemanggilan tool dipindahkan otomatis ke jejak penalaran. |
 | **Jejak penalaran ReAct** | Pesan Gradio dengan `metadata.title` yang bisa dibuka-tutup. Statusnya `pending` saat agen bekerja, lalu `done` beserta total durasi. Isinya Thought, Action (berlabel MCP/RAG), dan Observation per langkah dengan durasi masing-masing, ditampilkan sebagai catatan tempel yang ditulis langkah demi langkah. |
 | **Kartu detail pesanan** | Hasil `cek_status_pesanan` dirender sebagai nota dari data SQLite asli (bukan teks buatan LLM), lengkap dengan stempel status. |
-| **Sitasi grounding interaktif** | Kartu bookmark per potongan SOP: judul, nama file, nomor chunk, kategori, meter skor kemiripan, dan kutipan teks lengkap yang ditandai stabilo saat dibuka. |
+| **Sitasi grounding interaktif** | Tiga lapis, terlihat juga di Mode Pelanggan: (1) penanda `[Sumber: file, chunk #n]` di jawaban diubah menjadi **chip sitasi bernomor**; arahkan kursor ke chip untuk melihat cuplikan SOP-nya; (2) tepat di bawah jawaban muncul kartu **Rujukan SOP yang dipakai**, yang bisa diklik untuk membuka cuplikan dokumen beserta skor kemiripan (nomornya sama dengan nomor chip); (3) di panel transparansi Mode Demo, kartu bookmark lengkap per potongan SOP: judul, file, chunk, kategori, meter skor, dan kutipan utuh yang ditandai stabilo. |
 | **Status alat MCP & RAG** | Indikator per alat dengan lima status: Siap, Sedang dipanggil, Sukses, Gagal, Menunggu persetujuan. Disertai jumlah panggilan dan durasi. |
 | **Visual routing (M1 + M2)** | `routing.py` mengklasifikasikan pesan menjadi tiket (kategori, prioritas, *confidence*), lalu memakai `TicketRoutingCSP` Milestone 2 untuk memilih kanal L1/L2/L3 dan `uniform_cost_search` Milestone 1 untuk menghitung jalur serta estimasi waktu penanganan. Hasilnya tampil sebagai chip *Jalur* dan graf mini yang menyala. |
 | Jejak mentah | Accordion JSON `agent.last_trace` untuk audit teknis |
@@ -101,7 +101,7 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 | Index/DB belum ada (clone baru) | ChromaDB dan SQLite dibangun otomatis saat pertama dibutuhkan |
 | Konten HTML dari data atau dokumen | Semua teks di-*escape* sebelum dirender (kartu sitasi, kartu pesanan, slip, maskot) |
 
-**Pengujian otomatis:** `pytest` menjalankan **72 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 26 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
+**Pengujian otomatis:** `pytest` menjalankan **76 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 30 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
 
 - streaming token bertahap dan percobaan ulang sebelum token pertama;
 - pengalihan otomatis ke mode non-streaming;
@@ -111,9 +111,10 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 - simpan dan buka kembali riwayat percakapan, serta sunting pesan terakhir tanpa kehilangan memori sebelumnya;
 - routing CSP/UCS untuk berbagai jenis pesan;
 - aplikasi tanpa API key dan exception tak terduga;
-- keamanan HTML pada kartu sitasi, kartu pesanan, dan maskot.
+- chip sitasi bernomor dan kartu rujukan SOP di dalam obrolan (penomoran konsisten, potongan ganda dibuang);
+- keamanan HTML pada kartu sitasi, kartu rujukan, kartu pesanan, dan maskot.
 
-**[ISI tangkapan layar hasil `pytest` — 72 passed]**
+**[ISI tangkapan layar hasil `pytest` — 76 passed]**
 
 **Hasil uji dengan Gemini asli:** **[ISI: jalankan skenario demo di Mode Demo, catat waktu token pertama dan total waktu tiap skenario. Ingat kuota gratis ±20 permintaan/hari/model dan satu pertanyaan memakai 2–4 permintaan.]**
 
@@ -128,7 +129,15 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 | Di luar domain | L1 Auto-Reply RAG | | | | |
 | Uji prompt injection | L3 Resolusi Kebijakan | | | | |
 
-## 7. Keterbatasan
+## 7. Pemetaan terhadap Rubrik Penilaian
+
+| Komponen (bobot) | Deskriptor *Sangat Baik* | Bukti di EduDesk AI |
+|---|---|---|
+| Desain Interaksi Human-AI & UX (30%) | Elegan, estetis, responsif, intuitif bagi pengguna bisnis, prinsip *human agency* | Tema maroon yang konsisten (radius 12–16 px, bayangan lembut), tipografi berjenjang, Mode Pelanggan/Demo, layar *Mulai dari sini* dengan 8 skenario, maskot dan mikrokopi, tata letak responsif hingga ponsel; *human agency*: slip persetujuan, tombol Hentikan, sunting pesan, umpan balik 👍/👎, percakapan baru (Bagian 3) |
+| Kelengkapan Fitur Cerdas & Transparansi (40%) | Chat, streaming, sitasi grounding interaktif, accordion *thought trace*, status alat MCP, semuanya berfungsi | Chat multi-turn, streaming token, chip sitasi + kartu rujukan + panel sitasi, accordion jejak ReAct (status *pending*→*done* + durasi), status lima keadaan per alat MCP/RAG; semuanya diuji otomatis end-to-end (Bagian 4 & 6) |
+| Stabilitas Integrasi Ujung-ke-Ujung (30%) | Integrasi frontend–LLM–ChromaDB–MCP kokoh, tanpa lag, tanpa *unhandled exception* | Pemanasan database, ChromaDB, BM25, model embedding, dan MCP saat start; *retry*, *timeout*, dan fallback non-stream; jaring pengaman exception di setiap giliran; pemulihan memori saat gagal/dihentikan; 76 tes lulus (Bagian 6) |
+
+## 8. Keterbatasan
 
 1. Kecepatan dan ketersediaan bergantung pada layanan Gemini. Paket gratis dibatasi sekitar 20 permintaan per hari per model; saat beban server Google tinggi, sistem membalas dengan pesan "server sibuk" setelah tiga kali percobaan.
 2. Data pesanan dan stok bersifat **sintetis** (25 pesanan, 42 SKU) karena tidak ada akses ke sistem transaksi nyata. Data dirancang mencakup seluruh kasus di SOP.
@@ -137,13 +146,13 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 5. Memori sesi dan riwayat percakapan tersimpan di memori server dan hilang saat aplikasi dimulai ulang.
 6. Font diambil dari Google Fonts; tanpa internet, tampilan memakai font cadangan sistem.
 
-## 8. Petunjuk Peluncuran Lokal
+## 9. Petunjuk Peluncuran Lokal
 
 ```bash
 uv sync
 copy .env.example .env      # isi GEMINI_API_KEY
 uv run python app.py        # buka http://127.0.0.1:7860, pilih Mode Demo untuk presentasi
-uv run pytest               # 72 passed
+uv run pytest               # 76 passed
 ```
 
 Rincian lengkap ada di bagian *Milestone 5* pada `README.md`.

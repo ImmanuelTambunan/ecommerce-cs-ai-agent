@@ -227,6 +227,9 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     # Kartu detail pesanan (data SQLite asli) tampil sebelum jawaban agen
     assert "Detail Pesanan SM-1002" in riwayat[2]["content"] and "order-card" in riwayat[2]["content"]
     assert riwayat[3] == {"role": "assistant", "content": "Pesanan SM-1002 Selesai. Bisa ditukar maks 14 hari."}
+    # Kartu rujukan SOP ikut tampil di dalam obrolan, tepat di bawah jawaban (grounding interaktif)
+    assert 'class="rujukan"' in riwayat[4]["content"] and "<details" in riwayat[4]["content"]
+    assert "sop_tukar_ukuran.txt" in riwayat[4]["content"]
     assert "sop_tukar_ukuran.txt" in sumber and "src-card" in sumber
     assert "cek_status_pesanan" in alat and "Sukses" in alat
     assert len(jejak) == 3 and hitl["visible"] is False
@@ -489,3 +492,51 @@ def test_ringkasan_percakapan_mencantumkan_alat_yang_dipakai():
     ringkasan = app.buat_ringkasan_percakapan("Pesanan SM-1002", riwayat, _Agen())
     assert "Alat Dipakai : cari_sop, cek_status_pesanan, cek_stok" in ringkasan
     assert "[Pelanggan] Cek SM-1002" in ringkasan and "[EduDesk AI] Selesai." in ringkasan
+
+
+_SUMBER_UJI = [
+    {"source_file": "sop_tukar_ukuran.txt", "chunk_index": 1, "score": 0.71,
+     "judul": "SOP Penukaran Ukuran", "content": "Penukaran ukuran maksimal 14 hari <b>setelah</b> diterima."},
+    {"source_file": "sop_tukar_ukuran.txt", "chunk_index": 1, "score": 0.71,
+     "judul": "SOP Penukaran Ukuran", "content": "duplikat"},
+    {"source_file": "faq_umum.txt", "chunk_index": 4, "score": 0.48, "judul": "FAQ", "content": "FAQ umum."},
+]
+
+
+def test_sitasi_dalam_jawaban_menjadi_chip_bernomor():
+    teks = app.tautkan_sitasi(
+        "Maks 14 hari [Sumber: sop_tukar_ukuran.txt, chunk #1]. Lihat juga [Sumber: faq_umum.txt, chunk #4].",
+        _SUMBER_UJI,
+    )
+    assert teks.count('class="cite"') == 2
+    assert '<b class="cite-no">1</b>sop_tukar_ukuran.txt #1' in teks
+    assert '<b class="cite-no">2</b>faq_umum.txt #4' in teks  # duplikat tidak menggeser nomor
+    assert "&lt;b&gt;setelah" in teks  # cuplikan di tooltip di-escape
+    # Sitasi ke dokumen yang tidak diambil tetap tampil, tetapi tanpa nomor
+    lain = app.tautkan_sitasi("[Sumber: lain.txt]", _SUMBER_UJI)
+    assert 'class="cite"' in lain and "cite-no" not in lain
+
+
+def test_kartu_rujukan_unik_aman_dan_interaktif():
+    rujukan = app.render_rujukan(_SUMBER_UJI)
+    assert rujukan.count('<details class="rj-item">') == 2  # potongan ganda dibuang
+    assert "<b>setelah</b>" not in rujukan and "&lt;b&gt;setelah" in rujukan
+    assert "0.71" in rujukan and "chunk #4" in rujukan
+    assert app.render_rujukan([]) == ""
+
+
+def test_mode_demo_membuka_panel_transparansi():
+    rute, tombol, panel, tampil = app.ganti_mode("Demo")
+    assert rute["visible"] and tombol["visible"] and panel["visible"] and tampil is True
+    rute, tombol, panel, tampil = app.ganti_mode("Pelanggan")
+    assert not rute["visible"] and not panel["visible"] and tampil is False
+
+
+def test_ringkasan_tidak_memuat_kartu_rujukan():
+    riwayat = [
+        {"role": "user", "content": "Syarat tukar ukuran?"},
+        {"role": "assistant", "content": "Maks 14 hari."},
+        {"role": "assistant", "content": app.render_rujukan(_SUMBER_UJI)},
+    ]
+    ringkasan = app.buat_ringkasan_percakapan("Uji", riwayat, None)
+    assert "Maks 14 hari." in ringkasan and "Rujukan SOP" not in ringkasan

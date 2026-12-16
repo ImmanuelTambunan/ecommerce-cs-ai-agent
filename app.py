@@ -1202,9 +1202,99 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 #jejak-acc .label-wrap {{ font-size: .8rem !important; padding: 8px 10px !important; }}
 #jejak-acc .json-holder, #jejak-acc pre {{ font-family: var(--font-mono) !important; font-size: .75rem !important; }}
 
+/* Sitasi grounding di dalam jawaban */
+.cite {{
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 2px;
+    padding: 1px 8px 1px 3px;
+    border: 1px solid #e3c9d1;
+    border-radius: 99px;
+    background: var(--maroon-muda);
+    color: var(--maroon-tua);
+    font-family: var(--font-mono);
+    font-size: .74rem;
+    line-height: 1.5;
+    white-space: nowrap;
+    cursor: help;
+    vertical-align: baseline;
+}}
+.cite:hover {{ background: #f7e39c; border-color: #e6cf73; }}
+.cite-no {{
+    min-width: 17px;
+    height: 17px;
+    border-radius: 99px;
+    background: var(--maroon);
+    color: #fff !important;
+    font-size: .7rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}}
+.rujukan {{
+    max-width: 620px;
+    padding: 12px 14px;
+    border: 1px solid var(--garis);
+    border-left: 4px solid var(--emas);
+    border-radius: var(--radius-kecil);
+    background: var(--kartu);
+    box-shadow: var(--bayangan);
+}}
+.rj-judul {{ font-weight: 800; font-size: .86rem; color: var(--maroon-tua); margin-bottom: 6px; }}
+.rj-judul small {{ font-weight: 500; color: var(--redup); margin-left: 6px; font-size: .75rem; }}
+.rj-item {{ border-top: 1px dashed var(--garis); }}
+.rj-item summary {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 2px;
+    cursor: pointer;
+    list-style: none;
+    font-size: .84rem;
+}}
+.rj-item summary::-webkit-details-marker {{ display: none; }}
+.rj-item summary:hover {{ background: #fdf7f9; border-radius: 8px; }}
+.rj-no {{
+    flex: none;
+    min-width: 20px;
+    text-align: center;
+    border-radius: 6px;
+    background: var(--maroon);
+    color: #fff !important;
+    font-weight: 700;
+    font-size: .74rem;
+}}
+.rj-nama {{ flex: 1; color: var(--teks); font-weight: 600; }}
+.rj-skor {{ display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: .75rem; color: var(--maroon-tua); }}
+.rj-bar {{ width: 56px; height: 6px; border-radius: 99px; background: var(--maroon-muda); overflow: hidden; display: inline-block; }}
+.rj-bar > span {{ display: block; height: 100%; background: var(--maroon); border-radius: 99px; }}
+.rj-isi {{ padding: 2px 2px 10px 28px; font-size: .82rem; line-height: 1.6; color: var(--teks); }}
+.rj-isi code {{ font-size: .74rem; color: var(--maroon-tua); }}
+.rj-isi p {{ margin: 6px 0 0; background: #fbf3d3; padding: 6px 9px; border-radius: 8px; }}
+.rj-item[open] summary {{ color: var(--maroon-tua); }}
+
 @media (max-width: 1100px) {{
     #shell {{ flex-wrap: wrap !important; }}
     #sidebar, #inspector {{ flex: 1 1 100% !important; }}
+    #main {{ order: -1; }}  /* area obrolan tetap paling atas saat kolom menumpuk */
+}}
+/* Tampilan ponsel: satu kolom, kontrol tetap bisa disentuh dengan nyaman */
+@media (max-width: 760px) {{
+    #main {{ min-width: 0 !important; flex: 1 1 100% !important; }}
+    #topbar {{ flex-wrap: wrap !important; gap: 6px !important; }}
+    #topbar .model-pill {{ display: none !important; }}
+    #card-grid {{ flex-direction: column !important; }}
+    #card-grid > * {{ min-width: 0 !important; width: 100% !important; }}
+    #composer {{ flex-wrap: wrap !important; border-radius: var(--radius) !important; padding: 8px !important; }}
+    #composer-wrap {{ padding: 6px 4px 12px !important; }}
+    #composer > :first-child {{ flex: 1 1 100% !important; }}
+    #send-btn, #stop-btn {{ flex: 1 1 45% !important; min-height: 42px; }}
+    #hitl-tombol {{ flex-direction: column !important; }}
+    #chatbot {{ height: 62vh !important; }}
+    .hero-title {{ font-size: 1.5rem !important; }}
+    .oc-grid {{ grid-template-columns: 1fr; }}
+    .rj-skor .rj-bar {{ display: none; }}
 }}
 """ + "\n" + "\n".join(
     f'.maskot[data-ekspresi="{e}"] .w-{e} {{ display: inline; }}' for e in _EKSPRESI
@@ -1239,6 +1329,9 @@ def siapkan_sistem() -> dict[str, tuple[bool, str]]:
     try:
         koleksi = search_engine._load_chroma_collection()
         search_engine._load_bm25_index()
+        # Pemanasan model embedding sejak awal agar pertanyaan SOP pertama tidak tertunda
+        # beberapa detik akibat memuat Sentence-Transformers secara lazy.
+        search_engine.embed_query("pemanasan model embedding")
         status["Knowledge Base"] = (True, f"ChromaDB · {koleksi.count()} chunk SOP")
     except Exception as exc:  # pragma: no cover
         status["Knowledge Base"] = (False, f"gagal: {exc}")
@@ -1582,6 +1675,77 @@ def render_sumber(sumber: list[dict[str, Any]]) -> str:
     return "".join(kartu)
 
 
+_POLA_SITASI = re.compile(
+    r"\[\s*Sumber\s*:\s*([^\],\]]+?)(?:\s*,\s*chunk\s*#?\s*(\d+))?\s*\]", re.IGNORECASE
+)
+
+
+def _sumber_unik(sumber: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Membuang potongan SOP ganda (file + chunk sama) agar penomoran rujukan konsisten."""
+    unik, terlihat = [], set()
+    for item in sumber or []:
+        kunci = (str(item.get("source_file")), str(item.get("chunk_index")))
+        if kunci not in terlihat:
+            terlihat.add(kunci)
+            unik.append(item)
+    return unik
+
+
+def _cuplikan(teks: Any, batas: int = 420) -> str:
+    bersih = " ".join(str(teks or "").split())
+    return bersih if len(bersih) <= batas else bersih[:batas].rsplit(" ", 1)[0] + "…"
+
+
+def tautkan_sitasi(teks: str, sumber: list[dict[str, Any]]) -> str:
+    """Mengubah penanda `[Sumber: file, chunk #n]` di jawaban menjadi chip sitasi bernomor.
+
+    Nomor chip sama dengan nomor kartu rujukan di bawah jawaban, dan arahkan kursor ke chip
+    untuk melihat cuplikan SOP yang menjadi dasar jawaban (grounding interaktif).
+    """
+    unik = _sumber_unik(sumber)
+
+    def _ganti(m: re.Match) -> str:
+        berkas, chunk = m.group(1).strip(), m.group(2)
+        no, item = None, None
+        for i, s in enumerate(unik, start=1):
+            if str(s.get("source_file")) == berkas and (chunk is None or str(s.get("chunk_index")) == chunk):
+                no, item = i, s
+                break
+        label = berkas + (f" #{chunk}" if chunk else "")
+        petunjuk = _cuplikan(item.get("content"), 260) if item else "Dokumen SOP SekolahMart"
+        nomor = f'<b class="cite-no">{no}</b>' if no else ""
+        return (
+            f'<span class="cite" title="{html.escape(petunjuk, quote=True)}">'
+            f"{nomor}{html.escape(label)}</span>"
+        )
+
+    return _POLA_SITASI.sub(_ganti, teks or "")
+
+
+def render_rujukan(sumber: list[dict[str, Any]]) -> str:
+    """Kartu rujukan SOP di bawah jawaban: klik untuk membuka cuplikan dokumen yang dipakai."""
+    unik = _sumber_unik(sumber)[:6]
+    if not unik:
+        return ""
+    item_html = []
+    for no, item in enumerate(unik, start=1):
+        skor = max(0.0, min(1.0, float(item.get("score") or 0.0)))
+        judul = html.escape(str(item.get("judul") or item.get("source_file") or "Dokumen SOP"))
+        berkas = html.escape(str(item.get("source_file", "-")))
+        item_html.append(
+            f'<details class="rj-item"><summary><span class="rj-no">{no}</span>'
+            f'<span class="rj-nama">{judul}</span>'
+            f'<span class="rj-skor"><span class="rj-bar"><span style="width:{round(skor * 100)}%"></span></span>'
+            f"{skor:.2f}</span></summary>"
+            f'<div class="rj-isi"><code>{berkas} · chunk #{html.escape(str(item.get("chunk_index", "-")))}</code>'
+            f"<p>{html.escape(_cuplikan(item.get('content')))}</p></div></details>"
+        )
+    return (
+        '<div class="rujukan"><div class="rj-judul">Rujukan SOP yang dipakai '
+        '<small>klik untuk membaca cuplikannya</small></div>' + "".join(item_html) + "</div>"
+    )
+
+
 _LABEL_STATUS = {
     "siap": "Siap",
     "berjalan": "Aktif",
@@ -1675,7 +1839,7 @@ def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any)
         if role not in ("user", "assistant"):
             continue
         teks = _teks_konten(msg.get("content")).strip()
-        if not teks or "<div class=\"order-card\"" in teks:
+        if not teks or "<div class=\"order-card\"" in teks or "<div class=\"rujukan\"" in teks:
             continue
         label = "Pelanggan" if role == "user" else "EduDesk AI"
         teks_bersih = re.sub(r"<[^>]+>", " ", teks)
@@ -1834,7 +1998,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                 ekspresi = EKSPRESI_ALAT.get(ev["tool"], "mencari")
                 mikro = MIKROKOPI_ALAT.get(ev["tool"], MIKROKOPI["berpikir"])
             elif tipe == "konfirmasi":
-                alat[ev["tool"]]["status"] = "menunggu"
+                alat.setdefault(ev["tool"], {"status": "siap", "panggilan": 0, "durasi": None})["status"] = "menunggu"
                 ekspresi, mikro = "menunggu", MIKROKOPI["menunggu"]
             elif tipe == "observation":
                 st = alat.setdefault(ev["tool"], {"status": "siap", "panggilan": 0, "durasi": None})
@@ -1864,7 +2028,11 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                     "isi": _md_kode(_ringkas_observasi(ev["tool"], hasil)),
                 })
             elif tipe in ("final", "error"):
-                _set_jawaban(ev["teks"])
+                if tipe == "final" and sumber:
+                    _set_jawaban(tautkan_sitasi(ev["teks"], sumber))
+                    riwayat.append({"role": "assistant", "content": render_rujukan(sumber)})
+                else:
+                    _set_jawaban(ev["teks"])
                 if tipe == "error":
                     info = ev.get("info", {})
                     langkah.append({
@@ -2092,8 +2260,10 @@ def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
 
 
 def ganti_mode(mode: str):
+    # Mode Demo dipilih untuk melihat sisi teknis, jadi panel sitasi & status alat langsung dibuka;
+    # Mode Pelanggan (bawaan) tetap tanpa panel teknis.
     demo = mode == "Demo"
-    return gr.update(visible=demo), gr.update(visible=demo), gr.update(visible=False), False
+    return gr.update(visible=demo), gr.update(visible=demo), gr.update(visible=demo), demo
 
 
 def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:

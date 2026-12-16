@@ -123,7 +123,7 @@ ecommerce-cs-ai-agent/
 │   ├── test_chunking.py                # 7 unit test algoritma word-aware chunking
 │   ├── test_knowledge_base.py          # 11 unit test korpus, ChromaDB, hybrid search, typo, & OOD
 │   ├── test_milestone4.py              # 23 unit test MCP, aturan retur, data simulasi, RAG, loop ReAct, & retry API
-│   └── test_milestone5.py              # 26 unit test streaming, human-in-the-loop, Stop, routing CSP/UCS, & dashboard Gradio end-to-end
+│   └── test_milestone5.py              # 30 unit test streaming, human-in-the-loop, Stop, routing CSP/UCS, & dashboard Gradio end-to-end
 ├── app.py                              # Milestone 5: Dashboard web Gradio EduDesk AI
 ├── .env.example                        # Contoh konfigurasi GEMINI_API_KEY & GEMINI_MODEL
 ├── .gitignore
@@ -316,10 +316,10 @@ serta memeriksa server MCP) agar pertanyaan pertama tidak lambat. Status tiap ko
 |---|---|
 | **Sidebar** | Tab **Obrolan** (tombol *Percakapan Baru*, riwayat percakapan yang bisa dibuka kembali, ganti nama room), tab **SOP** (14 dokumen knowledge base, klik untuk menanyakan isinya), tab **Alat** (4 alat agen beserta contoh pertanyaan), dan kotak *Infrastruktur Agen* (status LLM, SQLite, ChromaDB, MCP). |
 | **Panel percakapan** | Judul room, pilihan **Mode Pelanggan / Demo**, model yang dipakai, banner musim sibuk sekolah, ruang chat, chip aksi kontekstual, maskot dengan pesan status, dan kolom input. Saat chat masih kosong tampil kartu *Mulai dari sini* berisi 8 skenario. |
-| **Panel transparansi** (Mode Demo, tertutup secara default, dibuka dengan tombol ◨) | Dokumen rujukan, status alat MCP & RAG, dan JSON mentah `agent.last_trace`. |
+| **Panel transparansi** (Mode Demo; langsung terbuka saat beralih ke Mode Demo, bisa ditutup/dibuka dengan tombol ◨) | Dokumen rujukan, status alat MCP & RAG, dan JSON mentah `agent.last_trace`. |
 
 **Mode Pelanggan** (bawaan) menampilkan chat yang bersih seperti produk sungguhan. **Mode Demo** menampilkan catatan penalaran agen,
-routing CSP/UCS, dan tombol panel transparansi. Gunakan Mode Demo saat presentasi.
+routing CSP/UCS, dan panel transparansi. Gunakan Mode Demo saat presentasi. Tampilan responsif hingga layar ponsel.
 
 ### Fitur dashboard
 
@@ -329,7 +329,7 @@ routing CSP/UCS, dan tombol panel transparansi. Gunakan Mode Demo saat presentas
 | **Streaming token** | Jawaban dialirkan langsung dari Gemini (`generate_content_stream`) potongan demi potongan. |
 | **Jejak penalaran ReAct** | Di setiap giliran (Mode Demo), pesan *Catatan penalaran agen* yang bisa dibuka-tutup menampilkan `Thought → Action (MCP/RAG) → Observation → Final Answer` secara *live*, lengkap dengan durasi tiap langkah, bergaya catatan tempel dengan animasi menulis. |
 | **Kartu detail pesanan** | Hasil `cek_status_pesanan` ditampilkan sebagai nota bergaris dengan stempel status. Datanya diambil langsung dari SQLite, bukan dari teks buatan LLM. |
-| **Sitasi grounding interaktif** | Kartu bookmark per potongan SOP (judul, file, chunk, kategori, meter skor kemiripan). Diklik untuk membaca kutipan teks yang dipakai agen, yang ditandai stabilo kuning. |
+| **Sitasi grounding interaktif** | Penanda `[Sumber: file, chunk #n]` di jawaban menjadi **chip sitasi bernomor** (arahkan kursor untuk melihat cuplikan SOP). Di bawah jawaban muncul kartu **Rujukan SOP yang dipakai** yang bisa diklik untuk membaca cuplikan beserta skor kemiripan; keduanya tampil juga di Mode Pelanggan. Di panel transparansi tersedia kartu bookmark lengkap per potongan SOP (judul, file, chunk, kategori, meter skor) dengan kutipan bertanda stabilo kuning. |
 | **Status alat MCP & RAG** | Indikator *live* per alat: Siap / Sedang dipanggil / Sukses / Gagal / Menunggu persetujuan, beserta jumlah panggilan dan durasi. |
 | **Routing CSP/UCS** | Chip *Jalur* dan graf mini yang menyala menunjukkan kanal L1/L2/L3 hasil **CSP Solver Milestone 2** dan jalur penanganan hasil **Uniform Cost Search Milestone 1** (`routing.py`). Catatan: nilai *confidence* berasal dari pengklasifikasi kata kunci, bukan dari LLM. |
 | **Human-in-the-loop** | Aksi yang mengubah data (`buat_pengajuan_retur`) **ditahan** sampai pengguna menyetujui *Slip Persetujuan* (atau membalas "ya"); tombol *Hentikan* membatalkan proses yang sedang berjalan; tombol 👍/👎 menyimpan umpan balik ke `data/umpan_balik.jsonl`. |
@@ -373,7 +373,7 @@ tests\test_milestone4.py .......................                         [ 64%]
 tests\test_milestone5.py ................                                [ 91%]
 tests\test_solver.py .....                                               [100%]
 
-============================= 72 passed =============================
+============================= 76 passed =============================
 ```
 
 Pengujian **tidak bergantung pada state lokal**: `tests/conftest.py` membangun index ChromaDB di folder sementara
