@@ -3,7 +3,7 @@ app.py - Dashboard web interaktif EduDesk AI (Milestone 5).
 
 Menjalankan dashboard Gradio lokal (python app.py) dengan:
 - Jawaban model secara streaming + manajemen room & riwayat multi-turn
-- Rename room chat & edit pesan terakhir pengguna
+- Rename room chat, edit pesan terakhir pengguna & salin ringkasan percakapan
 - Jejak penalaran ReAct, panel dokumen rujukan SOP, dan indikator status alat MCP/RAG
 - Konfirmasi Human-in-the-Loop untuk aksi pengubah data
 
@@ -179,10 +179,12 @@ _SVG_MASKOT = """<svg class="karakter-edudesk" viewBox="0 0 80 80" fill="none" a
   <path d="M37.5 40.5 40 45l2.5-4.5h-5Z" fill="#e5b95c"/>
 
   <g class="w w-siaga">
-    <circle cx="32.5" cy="36.5" r="3.2" fill="#fff"/>
-    <circle cx="47.5" cy="36.5" r="3.2" fill="#fff"/>
-    <circle cx="33.1" cy="36.5" r="1.6"/>
-    <circle cx="48.1" cy="36.5" r="1.6"/>
+    <g class="mata-kedip">
+      <circle cx="32.5" cy="36.5" r="3.2" fill="#fff"/>
+      <circle cx="47.5" cy="36.5" r="3.2" fill="#fff"/>
+      <circle cx="33.1" cy="36.5" r="1.6"/>
+      <circle cx="48.1" cy="36.5" r="1.6"/>
+    </g>
   </g>
   <g class="w w-menyimak">
     <circle cx="33.5" cy="36.5" r="3.4" fill="#fff"/>
@@ -276,6 +278,20 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 @keyframes maskotMelayang {{
     0%, 100% {{ transform: translateY(0px); }}
     50% {{ transform: translateY(-3px); }}
+}}
+@keyframes mataKedip {{
+    0%, 92%, 100% {{ transform: scaleY(1); }}
+    96% {{ transform: scaleY(0.12); }}
+}}
+@keyframes titikTyping {{
+    0%, 80%, 100% {{ transform: translateY(0); opacity: 0.4; }}
+    40% {{ transform: translateY(-3px); opacity: 1; }}
+}}
+
+.mata-kedip {{
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: mataKedip 4.4s ease-in-out infinite;
 }}
 
 #shell {{
@@ -387,10 +403,6 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     background: #fdf8fa;
     border: 1px solid #e4ccd3;
 }}
-.rename-aksi {{
-    margin-top: 6px !important;
-    gap: 6px !important;
-}}
 #rename-input input {{
     background: #fff !important;
     border: 1px solid #d5b6c0 !important;
@@ -399,6 +411,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     font-size: .8rem !important;
 }}
 #rename-btn {{
+    margin-top: 6px !important;
     background: var(--maroon-muda) !important;
     color: var(--maroon-tua) !important;
     border: 1px solid #d5b6c0 !important;
@@ -760,13 +773,42 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 }}
 #chatbot div.message:has(> div > .thought-group),
 #chatbot .thought-group {{
+    display: block !important;
     background: #fdf6e4 !important;
     border: 1px solid #e6cfa0 !important;
     border-left: 3.5px solid var(--emas) !important;
     border-radius: 12px !important;
 }}
 
-/* Bar aksi edit pesan terakhir */
+/* Indikator status & typing aktif */
+.typing-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #fdf6e6;
+    border: 1px solid #e6cfa0;
+    color: var(--maroon-tua);
+    font-size: .79rem;
+    font-weight: 600;
+}}
+.typing-dots {{
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}}
+.typing-dots span {{
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--maroon);
+    animation: titikTyping 1.2s infinite ease-in-out;
+}}
+.typing-dots span:nth-child(2) {{ animation-delay: .18s; }}
+.typing-dots span:nth-child(3) {{ animation-delay: .36s; }}
+
+/* Bar aksi edit pesan terakhir & ringkasan */
 #edit-bar {{
     padding: 6px 10px;
     border-radius: var(--radius-kecil);
@@ -782,7 +824,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     padding: 6px 10px !important;
     font-size: .85rem !important;
 }}
-#edit-open-btn {{
+#edit-open-btn, #ringkasan-btn {{
     background: #fff !important;
     color: var(--maroon-tua) !important;
     border: 1px solid #d9bcc6 !important;
@@ -792,7 +834,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     padding: 5px 12px !important;
     box-shadow: var(--bayangan) !important;
 }}
-#edit-open-btn:hover {{
+#edit-open-btn:hover, #ringkasan-btn:hover {{
     background: var(--maroon-muda) !important;
     border-color: var(--maroon) !important;
 }}
@@ -813,6 +855,17 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     font-size: .78rem !important;
     font-weight: 600 !important;
     padding: 6px 12px !important;
+}}
+#ringkasan-acc {{
+    border: 1px solid #dfc8cf !important;
+    border-radius: var(--radius-kecil) !important;
+    background: var(--kertas) !important;
+}}
+#ringkasan-box textarea {{
+    font-family: var(--font-mono) !important;
+    font-size: .78rem !important;
+    line-height: 1.5 !important;
+    background: #fff !important;
 }}
 
 #saran {{ gap: 8px !important; flex-wrap: wrap !important; padding-left: 4px; justify-content: flex-start !important; align-items: center !important; }}
@@ -1153,7 +1206,9 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     #shell {{ flex-wrap: wrap !important; }}
     #sidebar, #inspector {{ flex: 1 1 100% !important; }}
 }}
-"""
+""" + "\n" + "\n".join(
+    f'.maskot[data-ekspresi="{e}"] .w-{e} {{ display: inline; }}' for e in _EKSPRESI
+)
 
 
 def siapkan_sistem() -> dict[str, tuple[bool, str]]:
@@ -1247,13 +1302,18 @@ def _format_rupiah(nilai: Any) -> str:
         return "—"
 
 
-def render_maskot(ekspresi: str = "siaga", pesan: str | None = None, live: bool = True) -> str:
+def render_maskot(ekspresi: str = "siaga", pesan: str | None = None, live: bool = True, aktif_proses: bool = False) -> str:
     ekspresi = ekspresi if ekspresi in _EKSPRESI else "siaga"
     teks = html.escape(pesan if pesan is not None else MIKROKOPI.get(ekspresi, ""))
     id_maskot, id_bubble = (' id="maskot"', ' id="maskot-bubble"') if live else ("", "")
+    typing_html = (
+        '<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>'
+        if aktif_proses
+        else ""
+    )
     return (
         f'<div class="maskot-wrap"><div{id_maskot} class="maskot" data-ekspresi="{ekspresi}">{_SVG_MASKOT}</div>'
-        f'<div{id_bubble} class="maskot-bubble">{teks}</div></div>'
+        f'<div{id_bubble} class="maskot-bubble">{typing_html}<span>{teks}</span></div></div>'
     )
 
 
@@ -1459,7 +1519,7 @@ def daftar_dokumen_sop() -> list[tuple[str, str, str]]:
         for kata in ("Sop", "Sla", "Faq"):
             rapi = re.sub(rf"\b{kata}\b", kata.upper(), rapi)
         rapi = re.sub(r"\bDan\b", "dan", rapi)
-        rapi = re.sub(r"\s*FrequentlyAskedQuestions|\s*Platform Sekolahmart", "", rapi).strip()
+        rapi = re.sub(r"\s*\(Frequently Asked Questions\)|\s*Platform Sekolahmart", "", rapi).strip()
         hasil.append((rapi, kb.KATEGORI.get(path.stem, "Umum"), path.name))
     return hasil
 
@@ -1585,6 +1645,42 @@ def render_sesi(agen: Any) -> str:
     )
 
 
+def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any) -> str:
+    """Menyusun ringkasan percakapan siap salin untuk laporan praktikum."""
+    riwayat = riwayat or []
+    giliran = getattr(agen, "jumlah_giliran", len(_pertanyaan(riwayat)))
+    jejak = getattr(agen, "last_trace", None) or []
+    alat_dipakai = sorted({
+        str(item.get("tool"))
+        for item in jejak
+        if isinstance(item, dict) and item.get("tool")
+    })
+    baris = [
+        f"=== RINGKASAN PERCAKAPAN EDUDESK AI ===",
+        f"Room / Topik : {judul or 'Percakapan baru'}",
+        f"Waktu Cetak  : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Jumlah Giliran: {giliran}",
+        f"Alat Dipakai : {', '.join(alat_dipakai) if alat_dipakai else '-'}",
+        "--- Riwayat Pesan ---",
+    ]
+    for msg in riwayat:
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("metadata"):
+            continue
+        role = msg.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        teks = _teks_konten(msg.get("content")).strip()
+        if not teks or "<div class=\"order-card\"" in teks:
+            continue
+        label = "Pelanggan" if role == "user" else "EduDesk AI"
+        teks_bersih = re.sub(r"<[^>]+>", " ", teks)
+        teks_bersih = " ".join(teks_bersih.split())
+        baris.append(f"[{label}] {teks_bersih}")
+    return "\n".join(baris)
+
+
 def _buat_agen() -> tuple[Any | None, str | None]:
     try:
         agen = EduDeskAgent(verbose=False, wajib_konfirmasi=True)
@@ -1661,7 +1757,11 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
     di_luar_domain = False
     tool_sukses = False
     mulai = time.perf_counter()
-    yield _keluaran(riwayat, agen, sumber, alat, [], maskot=render_maskot(ekspresi, mikro), rute=rute_html)
+    yield _keluaran(
+        riwayat, agen, sumber, alat, [],
+        maskot=render_maskot(ekspresi, mikro, aktif_proses=True),
+        rute=rute_html,
+    )
 
     def _set_jawaban(teks: str) -> None:
         nonlocal idx_jawaban
@@ -1784,7 +1884,10 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                     mikro = MIKROKOPI[ekspresi]
             _perbarui_jejak()
             sejak_yield = time.perf_counter()
-            yield _keluaran(riwayat, agen, sumber, alat, agen.last_trace, maskot=render_maskot(ekspresi, mikro))
+            yield _keluaran(
+                riwayat, agen, sumber, alat, agen.last_trace,
+                maskot=render_maskot(ekspresi, mikro, aktif_proses=(tipe not in ("final", "error"))),
+            )
     except Exception as exc:  # pragma: no cover
         _set_jawaban(
             f"Maaf, terjadi kendala saat memproses permintaan (`{type(exc).__name__}`). "
@@ -1802,7 +1905,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
     if getattr(agen, "aksi_menunggu", None):
         ekspresi, mikro = "menunggu", MIKROKOPI["menunggu"]
     _perbarui_jejak(selesai=True)
-    yield _keluaran(riwayat, agen, sumber, alat, agen.last_trace, maskot=render_maskot(ekspresi, mikro))
+    yield _keluaran(riwayat, agen, sumber, alat, agen.last_trace, maskot=render_maskot(ekspresi, mikro, aktif_proses=False))
 
 
 def setujui_aksi(riwayat, agen):
@@ -1824,7 +1927,7 @@ def tandai_dihentikan(riwayat: list[dict] | None):
         if meta and meta.get("status") == "pending":
             riwayat[i] = {**pesan, "metadata": {**meta, "status": "done"}}
     riwayat.append({"role": "assistant", "content": "_Proses dihentikan oleh pengguna. Silakan kirim pesan baru._"})
-    return riwayat, render_maskot("siaga", "Proses dihentikan. Siap menerima perintah baru.")
+    return riwayat, render_maskot("siaga", "Proses dihentikan. Siap menerima perintah baru.", aktif_proses=False)
 
 
 def reset_sesi():
@@ -1861,9 +1964,6 @@ def simpan_umpan_balik(data: gr.LikeData, riwayat: list[dict] | None):
         pass
 
 
-# ---------------------------------------------------------------------------
-# Rename room, edit pesan terakhir & riwayat sesi
-# ---------------------------------------------------------------------------
 def _indeks_pesan_user_terakhir(riwayat: list[dict] | None) -> int | None:
     if not riwayat:
         return None
@@ -1930,6 +2030,7 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
     judul = next((s["judul"] for s in daftar if str(s["id"]) == str(aktif)), "Percakapan baru")
     ada_jawaban = bool(riwayat) and isinstance(riwayat[-1], dict) and riwayat[-1].get("role") == "assistant"
     bisa_edit = _indeks_pesan_user_terakhir(riwayat) is not None and not getattr(agen, "aksi_menunggu", None)
+    ringkasan_teks = buat_ringkasan_percakapan(judul, riwayat, agen)
     return (
         daftar,
         aktif,
@@ -1938,6 +2039,8 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
         [isi for _, isi in saran],
         gr.update(visible=ada_jawaban and agen is not None and not getattr(agen, "aksi_menunggu", None)),
         gr.update(visible=bisa_edit),
+        gr.update(visible=bool(_pertanyaan(riwayat))),
+        ringkasan_teks,
         *[gr.update(value=label) for label, _ in saran],
     )
 
@@ -1958,10 +2061,12 @@ def kirim_edit_pesan(teks_edit: str, riwayat: list[dict] | None, agen: Any):
 def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
     entri = next((s for s in (daftar or []) if str(s["id"]) == str(pilihan)), None)
     if entri is None:
-        return (gr.update(),) * 13
+        return (gr.update(),) * 15
     agen = entri["agen"]
     aksi = getattr(agen, "aksi_menunggu", None)
     bisa_edit = _indeks_pesan_user_terakhir(entri["riwayat"]) is not None and not aksi
+    ada_riwayat = bool(_pertanyaan(entri["riwayat"]))
+    ringkasan_teks = buat_ringkasan_percakapan(entri["judul"], entri["riwayat"], agen)
     return (
         entri["riwayat"],
         agen,
@@ -1976,6 +2081,8 @@ def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
         gr.update(visible=bool(aksi)),
         render_hitl(aksi),
         gr.update(visible=bisa_edit),
+        gr.update(visible=ada_riwayat),
+        ringkasan_teks,
     )
 
 
@@ -2071,8 +2178,8 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                         chatbot = gr.Chatbot(
                             show_label=False,
                             elem_id="chatbot",
-                            height="calc(100vh - 430px)",
-                            min_height=330,
+                            height="calc(100vh - 440px)",
+                            min_height=310,
                             feedback_options=["Like", "Dislike"],
                             buttons=["copy"],
                             autoscroll=True,
@@ -2094,6 +2201,15 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             )
                             edit_save_btn = gr.Button("Kirim Ulang", elem_id="edit-save-btn", scale=0, min_width=0)
                             edit_cancel_btn = gr.Button("Batal", elem_id="edit-cancel-btn", scale=0, min_width=0)
+                        with gr.Accordion("📋 Ringkasan Percakapan untuk Laporan (Klik untuk Salin)", open=False, elem_id="ringkasan-acc", visible=False) as ringkasan_acc:
+                            ringkasan_box = gr.Textbox(
+                                value="",
+                                show_label=False,
+                                lines=6,
+                                max_lines=12,
+                                buttons=["copy"],
+                                elem_id="ringkasan-box",
+                            )
                     with gr.Group(visible=False, elem_classes=["hitl-box"]) as hitl_group:
                         hitl_html = gr.HTML()
                         with gr.Row(elem_id="hitl-tombol"):
@@ -2158,7 +2274,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         tampilan = [hero_col, chat_col]
         keluaran_sesi = [
             daftar_sesi, sesi_aktif, riwayat_radio, judul_html,
-            saran_state, saran_row, edit_open_btn, *saran_btns,
+            saran_state, saran_row, edit_open_btn, ringkasan_acc, ringkasan_box, *saran_btns,
         ]
 
         def _sembunyikan_saran_dan_edit():
@@ -2193,9 +2309,11 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 gr.update(visible=False),
                 gr.update(visible=False),
                 gr.update(visible=False),
+                gr.update(visible=False),
+                "",
             ),
             [daftar_sesi],
-            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row, edit_row, edit_open_btn],
+            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row, edit_row, edit_open_btn, ringkasan_acc, ringkasan_box],
             queue=False,
         )
         riwayat_radio.input(
@@ -2203,7 +2321,8 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
             [riwayat_radio, daftar_sesi],
             [
                 chatbot, agent_state, sesi_aktif, judul_html, hero_col, chat_col,
-                sumber_html, alat_html, jejak_json, sesi_md, hitl_group, hitl_html, edit_open_btn,
+                sumber_html, alat_html, jejak_json, sesi_md, hitl_group, hitl_html,
+                edit_open_btn, ringkasan_acc, ringkasan_box,
             ],
             queue=False,
         ).then(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
