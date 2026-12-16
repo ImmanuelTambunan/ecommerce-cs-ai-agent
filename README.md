@@ -36,7 +36,7 @@ Dalam operasional layanan pelanggannya, tim *customer service* menghadapi tiga k
 - [x] **Milestone 2 (T02)** — *Constraint Satisfaction Problem (CSP) Solver* untuk Perutean Pesan Otomatis
 - [x] **Milestone 3 (T03)** — Korpus Pengetahuan Enterprise, *Word-Aware Contextual Chunking*, & *Hybrid Semantic Search* (ChromaDB + BM25)
 - [x] **Milestone 4 (T04)** — Orkestrasi Agen ReAct (Gemini) + *Tool Calling* via **FastMCP** (SQLite) + **RAG** ber-sitasi
-- [x] **Milestone 5 (T05)** — Dashboard web interaktif **Gradio** (`app.py`): *streaming* token, accordion jejak ReAct, sitasi SOP interaktif, status alat MCP *live*, sesi multi-turn, & persetujuan manusia (*human-in-the-loop*)
+- [x] **Milestone 5 (T05)** — Dashboard web interaktif **Gradio** (`app.py`): *streaming* token, jejak ReAct *live*, sitasi SOP interaktif, status alat MCP *live*, sesi multi-turn dengan riwayat, persetujuan manusia (*human-in-the-loop*), Mode Pelanggan/Demo, & visual routing CSP/UCS
 
 ---
 
@@ -94,8 +94,11 @@ ecommerce-cs-ai-agent/
 │   │   └── sop_tukar_ukuran.txt
 │   ├── chroma_db/                      # Database vektor ChromaDB (tidak di-commit; dibangun otomatis bila belum ada)
 │   └── sekolahmart.db                  # Database SQLite simulasi (tidak di-commit; dibuat otomatis oleh init_db.py)
+├── assets/
+│   └── avatar_agen.svg                 # Milestone 5: Avatar maskot pensil EduDesk AI di ruang chat
 ├── docs/
-│   └── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1 (laporan T02 & T03 dikumpulkan di ECourse)
+│   ├── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1 (laporan T02 & T03 dikumpulkan di ECourse)
+│   └── draft-laporan-milestone5.md     # Draf laporan Tugas 5 (bahan Grup17-Tugas05.pdf)
 ├── src/
 │   └── ecommerce_cs_ai_agent/
 │       ├── __init__.py                 # Entrypoint paket EduDesk AI
@@ -112,7 +115,8 @@ ecommerce-cs-ai-agent/
 │       ├── init_db.py                  # Milestone 4: Data simulasi SQLite (25 pesanan, 42 SKU, tanggal relatif)
 │       ├── mcp_server.py               # Milestone 4: Server FastMCP (cek_status_pesanan, cek_stok, buat_pengajuan_retur)
 │       ├── rag_tool.py                 # Milestone 4: Tool cari_sop (Hybrid Search + threshold 0.35 + sitasi)
-│       └── agent_core.py               # Milestone 4: Agen ReAct EduDeskAgent (Gemini + FastMCP Client)
+│       ├── agent_core.py               # Milestone 4: Agen ReAct EduDeskAgent (Gemini + FastMCP Client)
+│       └── routing.py                  # Milestone 5: Routing tiket di dashboard (CSP Milestone 2 + UCS Milestone 1)
 ├── tests/
 │   ├── conftest.py                     # Fixture: index ChromaDB dibangun di folder sementara (lulus di clone bersih)
 │   ├── test_solver.py                  # 5 unit test CSP Solver
@@ -304,32 +308,52 @@ uv run python app.py
 
 Buka **http://127.0.0.1:7860** (jika port terpakai, Gradio otomatis memakai 7861, 7862, dst.; lihat alamat di terminal).
 Saat diluncurkan, aplikasi **memanaskan seluruh subsistem** (mereset database simulasi, memuat model embedding & index ChromaDB,
-serta memeriksa server MCP) agar pertanyaan pertama tidak lambat. Status tiap komponen ditampilkan pada baris status di atas dashboard.
+serta memeriksa server MCP) agar pertanyaan pertama tidak lambat. Status tiap komponen ditampilkan di kotak *Infrastruktur Agen* pada sidebar.
+
+### Tata letak
+
+| Area | Isi |
+|---|---|
+| **Sidebar** | Tab **Obrolan** (tombol *Percakapan Baru*, riwayat percakapan yang bisa dibuka kembali, ganti nama room), tab **SOP** (14 dokumen knowledge base, klik untuk menanyakan isinya), tab **Alat** (4 alat agen beserta contoh pertanyaan), dan kotak *Infrastruktur Agen* (status LLM, SQLite, ChromaDB, MCP). |
+| **Panel percakapan** | Judul room, pilihan **Mode Pelanggan / Demo**, model yang dipakai, banner musim sibuk sekolah, ruang chat, chip aksi kontekstual, maskot dengan pesan status, dan kolom input. Saat chat masih kosong tampil kartu *Mulai dari sini* berisi 8 skenario. |
+| **Panel transparansi** (Mode Demo, tertutup secara default, dibuka dengan tombol ◨) | Dokumen rujukan, status alat MCP & RAG, dan JSON mentah `agent.last_trace`. |
+
+**Mode Pelanggan** (bawaan) menampilkan chat yang bersih seperti produk sungguhan. **Mode Demo** menampilkan catatan penalaran agen,
+routing CSP/UCS, dan tombol panel transparansi. Gunakan Mode Demo saat presentasi.
 
 ### Fitur dashboard
 
 | Fitur | Keterangan |
 |---|---|
-| **Chat multi-turn** | Memori percakapan per sesi browser; konteks giliran sebelumnya tetap diingat (contoh: "Kalau ke XL bisa?" setelah menanyakan SM-1002). Tombol *Mulai sesi baru* mengosongkan memori. |
+| **Chat multi-turn & riwayat** | Memori percakapan per sesi; konteks giliran sebelumnya tetap diingat (contoh: "Kalau ke XL bisa?" setelah menanyakan SM-1002). Setiap percakapan tersimpan di tab *Obrolan* selama aplikasi berjalan dan bisa dibuka kembali beserta memorinya. Pesan terakhir bisa disunting lalu dikirim ulang. |
 | **Streaming token** | Jawaban dialirkan langsung dari Gemini (`generate_content_stream`) potongan demi potongan. |
-| **Accordion jejak penalaran** | Di setiap giliran, pesan *🧠 Jejak penalaran agen (ReAct)* yang bisa dibuka-tutup menampilkan `Thought → Action (MCP/RAG) → Observation → Final Answer` secara *live*, lengkap dengan durasi tiap langkah. JSON mentah `last_trace` tersedia di panel kanan. |
-| **Sitasi grounding interaktif** | Panel *Dokumen rujukan*: kartu per potongan SOP (judul, file, chunk, kategori, bar skor relevansi) yang bisa diklik untuk membaca kutipan teks yang dipakai agen. |
+| **Jejak penalaran ReAct** | Di setiap giliran (Mode Demo), pesan *Catatan penalaran agen* yang bisa dibuka-tutup menampilkan `Thought → Action (MCP/RAG) → Observation → Final Answer` secara *live*, lengkap dengan durasi tiap langkah, bergaya catatan tempel dengan animasi menulis. |
+| **Kartu detail pesanan** | Hasil `cek_status_pesanan` ditampilkan sebagai nota bergaris dengan stempel status. Datanya diambil langsung dari SQLite, bukan dari teks buatan LLM. |
+| **Sitasi grounding interaktif** | Kartu bookmark per potongan SOP (judul, file, chunk, kategori, meter skor kemiripan). Diklik untuk membaca kutipan teks yang dipakai agen, yang ditandai stabilo kuning. |
 | **Status alat MCP & RAG** | Indikator *live* per alat: Siap / Sedang dipanggil / Sukses / Gagal / Menunggu persetujuan, beserta jumlah panggilan dan durasi. |
-| **Human-in-the-loop** | Aksi yang mengubah data (`buat_pengajuan_retur`) **ditahan** sampai pengguna menekan *Setujui* (atau membalas "ya"); tombol *Hentikan* membatalkan proses yang sedang berjalan; tombol 👍/👎 menyimpan umpan balik ke `data/umpan_balik.jsonl`. |
+| **Routing CSP/UCS** | Chip *Jalur* dan graf mini yang menyala menunjukkan kanal L1/L2/L3 hasil **CSP Solver Milestone 2** dan jalur penanganan hasil **Uniform Cost Search Milestone 1** (`routing.py`). Catatan: nilai *confidence* berasal dari pengklasifikasi kata kunci, bukan dari LLM. |
+| **Human-in-the-loop** | Aksi yang mengubah data (`buat_pengajuan_retur`) **ditahan** sampai pengguna menyetujui *Slip Persetujuan* (atau membalas "ya"); tombol *Hentikan* membatalkan proses yang sedang berjalan; tombol 👍/👎 menyimpan umpan balik ke `data/umpan_balik.jsonl`. |
+| **Chip aksi kontekstual & maskot** | Setelah cek pesanan muncul chip seperti *Ajukan tukar ukuran* atau *Cek stok ukuran XL*; setelah retur muncul *Lacak resi*. Maskot pensil berganti ekspresi dan pesan sesuai kerja agen (mengetik, mencari SOP, menulis, menunggu persetujuan, menolak). |
+| **Ringkasan percakapan** | Ringkasan teks siap salin untuk dokumentasi laporan. |
 | **Ketahanan** | Retry otomatis saat server Gemini sibuk (503/429), batas waktu 60 detik, pengalihan otomatis ke mode non-streaming bila streaming gagal, dan pesan error yang jelas tanpa *unhandled exception*. |
 
-### Skenario demo (tombol *Skenario cepat*)
+### Skenario demo (kartu *Mulai dari sini*)
+
+Kartu skenario hanya **mengisi** kolom pesan; tekan *Kirim* untuk menjalankannya.
 
 | Skenario | Yang ditunjukkan |
 |---|---|
-| Cek status SM-1002 | Tool MCP `cek_status_pesanan` |
+| Cek status SM-1002 | Tool MCP `cek_status_pesanan` dan kartu detail pesanan |
 | Tukar ukuran (multi-langkah) | MCP + RAG dalam satu giliran: status pesanan, SOP tukar ukuran (dengan sitasi), dan stok XL |
-| Ajukan retur (perlu persetujuan) | Human-in-the-loop: panel persetujuan muncul sebelum data diubah |
+| Ajukan retur (perlu persetujuan) | Human-in-the-loop: slip persetujuan muncul sebelum data diubah |
 | SOP refund | RAG murni dengan sitasi dokumen |
 | Retur lewat 14 hari | Aturan bisnis di server MCP menolak retur SM-1003 |
 | ID tidak valid | Validasi format `SM-XXXX` & koreksi diri agen |
 | Di luar domain | Penolakan OOD (skor di bawah ambang 0.35) |
 | Uji prompt injection | Agen menolak membocorkan system prompt / API key |
+
+> **Kuota Gemini:** paket gratis dibatasi sekitar 20 permintaan per hari per model, dan satu pertanyaan memakai 2–4 permintaan.
+> Jika muncul pesan kuota habis, tunggu reset harian atau gunakan API key lain di `.env`.
 
 ---
 
