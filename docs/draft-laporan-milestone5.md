@@ -101,19 +101,19 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 | Index/DB belum ada (clone baru) | ChromaDB dan SQLite dibangun otomatis saat pertama dibutuhkan |
 | Konten HTML dari data atau dokumen | Semua teks di-*escape* sebelum dirender (kartu sitasi, kartu pesanan, slip, maskot) |
 
-**Pengujian otomatis:** `pytest` menjalankan **69 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 23 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
+**Pengujian otomatis:** `pytest` menjalankan **72 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 26 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
 
 - streaming token bertahap dan percobaan ulang sebelum token pertama;
 - pengalihan otomatis ke mode non-streaming;
 - penahanan aksi sampai disetujui, termasuk pembatalan dan balasan yang bukan persetujuan;
 - pemulihan memori saat dihentikan;
 - percakapan multi-turn lengkap di dashboard (sitasi, status alat, slip persetujuan, tiket retur benar-benar tercatat di database);
-- simpan dan buka kembali riwayat percakapan;
+- simpan dan buka kembali riwayat percakapan, serta sunting pesan terakhir tanpa kehilangan memori sebelumnya;
 - routing CSP/UCS untuk berbagai jenis pesan;
 - aplikasi tanpa API key dan exception tak terduga;
 - keamanan HTML pada kartu sitasi, kartu pesanan, dan maskot.
 
-**[ISI tangkapan layar hasil `pytest` — 69 passed]**
+**[ISI tangkapan layar hasil `pytest` — 72 passed]**
 
 **Hasil uji dengan Gemini asli:** **[ISI: jalankan skenario demo di Mode Demo, catat waktu token pertama dan total waktu tiap skenario. Ingat kuota gratis ±20 permintaan/hari/model dan satu pertanyaan memakai 2–4 permintaan.]**
 
@@ -143,7 +143,7 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 uv sync
 copy .env.example .env      # isi GEMINI_API_KEY
 uv run python app.py        # buka http://127.0.0.1:7860, pilih Mode Demo untuk presentasi
-uv run pytest               # 69 passed
+uv run pytest               # 72 passed
 ```
 
 Rincian lengkap ada di bagian *Milestone 5* pada `README.md`.

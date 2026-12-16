@@ -435,3 +435,57 @@ def test_catatan_tempel_dan_maskot():
     assert " baru" not in app.render_catatan([{"jenis": "final", "label": "✅", "isi": ""}], selesai=True)
     assert 'id="maskot"' in app.render_maskot("mencari") and 'id="maskot"' not in app.render_maskot(live=False)
     assert "&lt;b&gt;" in app.render_maskot("siaga", "<b>x</b>")
+
+
+def _teks_user_di_memori(agen):
+    return [
+        p.text
+        for k in agen.history
+        if k.role == "user"
+        for p in (k.parts or [])
+        if getattr(p, "text", None)
+    ]
+
+
+def test_sunting_pesan_terakhir_tidak_menghapus_memori_sebelumnya(db_sementara):
+    agen, _ = _agen(
+        [
+            [_potongan(_panggil("cek_status_pesanan", id_pesanan="SM-1002"))],
+            [_potongan(_teks("SM-1002 sudah selesai."))],
+            [_potongan(_teks("Ukuran L kekecilan ya."))],
+            [_potongan(_teks("Bisa, XL tersedia untuk SM-1002."))],
+        ]
+    )
+    riwayat = _jalankan(app.stream_chat("Cek pesanan SM-1002", [], agen))[0]
+    riwayat = _jalankan(app.stream_chat("Ukurannya kekecilan", riwayat, agen))[0]
+    assert agen.jumlah_giliran == 2
+
+    keluar = _jalankan(app.kirim_edit_pesan("Kalau ke XL bisa?", riwayat, agen))
+    riwayat_baru, agen_baru = keluar[0], keluar[2]
+    assert agen_baru is agen  # agen yang sama, bukan dibuat ulang
+    # giliran pertama (konteks SM-1002) tetap diingat, giliran yang disunting diganti
+    assert _teks_user_di_memori(agen) == ["Cek pesanan SM-1002", "Kalau ke XL bisa?"]
+    assert app._pertanyaan(riwayat_baru) == ["Cek pesanan SM-1002", "Kalau ke XL bisa?"]
+    assert riwayat_baru[-1]["content"] == "Bisa, XL tersedia untuk SM-1002."
+
+
+def test_batalkan_giliran_terakhir_pada_memori_kosong():
+    agen, _ = _agen([])
+    assert agen.batalkan_giliran_terakhir() is False
+    assert agen.history == []
+
+
+def test_ringkasan_percakapan_mencantumkan_alat_yang_dipakai():
+    class _Agen:
+        jumlah_giliran = 1
+        last_trace = [
+            {"step": 1, "actions": [{"tool": "cek_status_pesanan", "protocol": "MCP", "args": {}}]},
+            {"step": 2, "actions": [{"tool": "cari_sop", "protocol": "RAG", "args": {}},
+                                    {"tool": "cek_stok", "protocol": "MCP", "args": {}}]},
+            {"step": 3, "actions": []},
+        ]
+
+    riwayat = [{"role": "user", "content": "Cek SM-1002"}, {"role": "assistant", "content": "Selesai."}]
+    ringkasan = app.buat_ringkasan_percakapan("Pesanan SM-1002", riwayat, _Agen())
+    assert "Alat Dipakai : cari_sop, cek_status_pesanan, cek_stok" in ringkasan
+    assert "[Pelanggan] Cek SM-1002" in ringkasan and "[EduDesk AI] Selesai." in ringkasan

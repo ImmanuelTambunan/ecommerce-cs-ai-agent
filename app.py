@@ -1650,10 +1650,13 @@ def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any)
     riwayat = riwayat or []
     giliran = getattr(agen, "jumlah_giliran", len(_pertanyaan(riwayat)))
     jejak = getattr(agen, "last_trace", None) or []
+    # Nama alat tersimpan di daftar "actions" tiap langkah jejak ReAct
     alat_dipakai = sorted({
-        str(item.get("tool"))
+        str(aksi.get("tool"))
         for item in jejak
-        if isinstance(item, dict) and item.get("tool")
+        if isinstance(item, dict)
+        for aksi in (item.get("actions") or [])
+        if isinstance(aksi, dict) and aksi.get("tool")
     })
     baris = [
         f"=== RINGKASAN PERCAKAPAN EDUDESK AI ===",
@@ -2053,9 +2056,11 @@ def kirim_edit_pesan(teks_edit: str, riwayat: list[dict] | None, agen: Any):
         yield from stream_chat("", riwayat_potong, agen, hitung_rute=True)
         return
     riwayat_potong = riwayat_potong[:idx]
-    agen_baru, _ = _buat_agen()
-    agen_dipakai = agen_baru if agen_baru is not None else agen
-    yield from stream_chat(bersih, riwayat_potong, agen_dipakai, hitung_rute=True)
+    # Mundurkan memori agen satu giliran saja; giliran-giliran sebelumnya tetap diingat
+    # (sebelumnya agen dibuat ulang sehingga seluruh konteks percakapan hilang).
+    if agen is not None and hasattr(agen, "batalkan_giliran_terakhir"):
+        agen.batalkan_giliran_terakhir()
+    yield from stream_chat(bersih, riwayat_potong, agen, hitung_rute=True)
 
 
 def muat_sesi(pilihan: str | None, daftar: list[dict] | None):

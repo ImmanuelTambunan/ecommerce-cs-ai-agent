@@ -411,6 +411,22 @@ class EduDeskAgent:
         self.aksi_menunggu = None
         self._izin_aksi.clear()
 
+    def batalkan_giliran_terakhir(self) -> bool:
+        """Menghapus giliran terakhir dari memori (pesan pelanggan terakhir dan semua sesudahnya).
+
+        Dipakai saat pengguna menyunting pesan terakhirnya: giliran lama dibuang, tetapi
+        memori giliran-giliran sebelumnya tetap utuh. Mengembalikan False bila tidak ada giliran.
+        """
+        for i in range(len(self.history) - 1, -1, -1):
+            konten = self.history[i]
+            if konten.role == "user" and any(getattr(p, "text", None) for p in konten.parts or []):
+                del self.history[i:]
+                self.last_trace = []
+                self.aksi_menunggu = None
+                self._izin_aksi.clear()
+                return True
+        return False
+
     @property
     def jumlah_giliran(self) -> int:
         """Jumlah pesan pelanggan (teks) yang tersimpan di memori percakapan."""
