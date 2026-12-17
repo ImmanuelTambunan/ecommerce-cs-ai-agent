@@ -1345,6 +1345,9 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     align-self: flex-start !important;
 }}
 #chatbot .avatar-container img {{ width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; padding: 0 !important; }}
+/* Avatar EduDesk AI memakai logo maskot: kotak bersudut bulat seperti di sidebar */
+#chatbot .bot-row .avatar-container,
+#chatbot .bot-row .avatar-container img {{ border-radius: 26% !important; }}
 
 /* Jawaban AI: teks polos, tanpa gelembung */
 #chatbot .bot .message, #chatbot .message.bot {{

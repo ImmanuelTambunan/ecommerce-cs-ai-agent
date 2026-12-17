@@ -98,7 +98,8 @@ flowchart TD
 │   ├── chroma_db/                      # Database vektor ChromaDB (tidak di-commit; dibangun otomatis bila belum ada)
 │   └── sekolahmart.db                  # Database SQLite simulasi (tidak di-commit; dibuat otomatis oleh init_db.py)
 ├── assets/
-│   └── avatar_agen.svg                 # Milestone 5: Avatar maskot EduDesk AI di ruang chat
+│   ├── avatar_agen.svg                 # Milestone 5: Avatar EduDesk AI di ruang chat (logo maskot)
+│   └── avatar_pelanggan.svg            # Milestone 5: Avatar pelanggan di ruang chat
 ├── docs/
 │   ├── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1
 │   └── draft-laporan-milestone5.md     # Draf laporan Milestone 5 (bahan laporan tugas)
