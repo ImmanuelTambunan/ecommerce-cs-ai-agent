@@ -807,19 +807,46 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 
 /* Bar aksi edit pesan terakhir & ringkasan */
 #edit-bar {{
-    padding: 6px 10px;
-    border-radius: var(--radius-kecil);
-    background: #fdf8fa;
-    border: 1px dashed #d8b7c2;
+    border: 1.5px solid var(--maroon);
+    border-radius: 999px;
+    padding: 5px 8px 5px 14px !important;
     gap: 8px !important;
     align-items: center !important;
+    flex-wrap: nowrap !important;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(104, 13, 41, .12);
 }}
-#edit-msg-box input {{
-    background: #fff !important;
-    border: 1px solid #d5b6c0 !important;
-    border-radius: 9px !important;
-    padding: 6px 10px !important;
-    font-size: .85rem !important;
+#edit-bar::before {{
+    content: "✎ Edit";
+    flex: none;
+    font-size: .75rem;
+    font-weight: 700;
+    color: var(--maroon);
+    background: var(--maroon-muda);
+    border-radius: 999px;
+    padding: 4px 10px;
+}}
+#edit-bar .block, #edit-bar label {{ background: transparent !important; border: none !important; padding: 0 !important; }}
+#edit-msg-box textarea, #edit-msg-box input {{
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    font-size: 14.5px !important;
+    padding: 6px 6px !important;
+    font-family: var(--font-isi) !important;
+    min-height: 36px !important;
+}}
+#edit-save-btn, #edit-cancel-btn {{
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 36px !important;
+    padding: 0 16px !important;
+    flex: none !important;
+    white-space: nowrap !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
 }}
 #edit-open-btn, #ringkasan-btn {{
     background: #fff !important;
@@ -842,7 +869,6 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     border-radius: 999px !important;
     font-size: .78rem !important;
     font-weight: 700 !important;
-    padding: 6px 14px !important;
 }}
 #edit-cancel-btn {{
     background: #fff !important;
@@ -851,7 +877,6 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     border-radius: 999px !important;
     font-size: .78rem !important;
     font-weight: 600 !important;
-    padding: 6px 12px !important;
 }}
 #ringkasan-acc {{
     border: 1px solid #dfc8cf !important;
@@ -1282,7 +1307,9 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     #topbar .model-pill {{ display: none !important; }}
     #card-grid {{ flex-direction: column !important; }}
     #card-grid > * {{ min-width: 0 !important; width: 100% !important; }}
-    #composer {{ flex-wrap: wrap !important; border-radius: var(--radius) !important; padding: 8px !important; }}
+    #composer, #edit-bar {{ flex-wrap: wrap !important; border-radius: var(--radius) !important; padding: 8px !important; }}
+    #edit-bar > .block, #edit-bar > div:has(textarea) {{ flex: 1 1 100% !important; }}
+    #edit-save-btn, #edit-cancel-btn {{ flex: 1 1 45% !important; min-height: 42px; }}
     #composer-wrap {{ padding: 6px 4px 12px !important; }}
     #composer > :first-child {{ flex: 1 1 100% !important; }}
     #send-btn, #stop-btn {{ flex: 1 1 45% !important; min-height: 42px; }}
@@ -2222,9 +2249,9 @@ def _indeks_pesan_user_terakhir(riwayat: list[dict] | None) -> int | None:
 def buka_editor_pesan_terakhir(riwayat: list[dict] | None):
     idx = _indeks_pesan_user_terakhir(riwayat)
     if idx is None:
-        return gr.update(visible=False), ""
+        return gr.update(visible=False), "", gr.update(visible=True)
     teks = _teks_konten(riwayat[idx].get("content"))
-    return gr.update(visible=True), teks
+    return gr.update(visible=True), teks, gr.update(visible=False)
 
 
 def toggle_pin_room(daftar: list[dict] | None, aktif: str | None):
@@ -2523,16 +2550,6 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                                 gr.Button(label, elem_classes=["chip-btn"], size="sm")
                                 for label, _ in hitung_saran(None)
                             ]
-                        with gr.Row(elem_id="edit-bar", visible=False) as edit_row:
-                            edit_msg_box = gr.Textbox(
-                                placeholder="Ubah pesan yang baru saja Anda kirim…",
-                                show_label=False,
-                                container=False,
-                                scale=1,
-                                elem_id="edit-msg-box",
-                            )
-                            edit_save_btn = gr.Button("Kirim Ulang", elem_id="edit-save-btn", scale=0, min_width=0)
-                            edit_cancel_btn = gr.Button("Batal", elem_id="edit-cancel-btn", scale=0, min_width=0)
                         with gr.Accordion(
                             "📋 Ringkasan Percakapan untuk Laporan (Klik untuk Salin / Unduh)",
                             open=False,
@@ -2556,7 +2573,20 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             batal_btn = gr.Button("Batalkan Pengajuan", variant="secondary")
                 with gr.Column(elem_id="composer-wrap"):
                     maskot_html = gr.HTML(render_maskot("siaga"))
-                    with gr.Row(elem_id="composer"):
+                    # Saat mengedit pesan terakhir, bar edit MENGGANTIKAN kolom chat utama
+                    # (hanya satu kolom input yang tampil).
+                    with gr.Row(elem_id="edit-bar", visible=False) as edit_row:
+                        edit_msg_box = gr.Textbox(
+                            placeholder="Ubah pesan yang baru saja Anda kirim…",
+                            show_label=False,
+                            container=False,
+                            scale=1,
+                            max_lines=4,
+                            elem_id="edit-msg-box",
+                        )
+                        edit_cancel_btn = gr.Button("Batal", elem_id="edit-cancel-btn", scale=0, min_width=0)
+                        edit_save_btn = gr.Button("Kirim Ulang ➔", elem_id="edit-save-btn", scale=0, min_width=0)
+                    with gr.Row(elem_id="composer") as composer_row:
                         msg_input = gr.Textbox(
                             placeholder="Tulis pertanyaan Anda di sini… (contoh: cek status pesanan SM-1002)",
                             show_label=False,
@@ -2622,13 +2652,13 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         edit_open_btn.click(
             buka_editor_pesan_terakhir,
             [chatbot],
-            [edit_row, edit_msg_box],
+            [edit_row, edit_msg_box, composer_row],
             queue=False,
         )
         edit_cancel_btn.click(
-            lambda: (gr.update(visible=False), ""),
+            lambda: (gr.update(visible=False), "", gr.update(visible=True)),
             None,
-            [edit_row, edit_msg_box],
+            [edit_row, edit_msg_box, composer_row],
             queue=False,
         )
 
@@ -2643,14 +2673,18 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         ]
 
         def _sembunyikan_saran_dan_edit():
-            return gr.update(visible=False), gr.update(visible=False), ""
+            # Sengaja TIDAK mengosongkan isi bar edit: handler ini berjalan bersamaan dengan
+            # kirim_edit_pesan, dan bila isinya dikosongkan lebih dulu, pesan hasil edit
+            # tidak pernah terkirim. Isi bar edit selalu diisi ulang saat editor dibuka.
+            return gr.update(visible=False), gr.update(visible=False), gr.update(visible=True)
 
         for pemicu in (send_btn.click, msg_input.submit):
             pemicu(tampilkan_chat, [msg_input, chatbot], tampilan, queue=False)
-            pemicu(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
+            pemicu(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, composer_row], queue=False)
 
-        edit_save_btn.click(tampilkan_chat, [edit_msg_box, chatbot], tampilan, queue=False)
-        edit_save_btn.click(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
+        for pemicu in (edit_save_btn.click, edit_msg_box.submit):
+            pemicu(tampilkan_chat, [edit_msg_box, chatbot], tampilan, queue=False)
+            pemicu(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, composer_row], queue=False)
 
         e_kirim = send_btn.click(
             stream_chat,
@@ -2664,19 +2698,22 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
             keluaran,
             trigger_mode="once",
         )
-        e_edit = edit_save_btn.click(
-            kirim_edit_pesan,
-            [edit_msg_box, chatbot, agent_state, setting_model, setting_hitl, setting_max_turn],
-            keluaran,
-            trigger_mode="once",
+        e_edit, e_edit_enter = (
+            pemicu(
+                kirim_edit_pesan,
+                [edit_msg_box, chatbot, agent_state, setting_model, setting_hitl, setting_max_turn],
+                keluaran,
+                trigger_mode="once",
+            )
+            for pemicu in (edit_save_btn.click, edit_msg_box.submit)
         )
         e_setuju = setujui_btn.click(setujui_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         e_batal = batal_btn.click(batalkan_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
-        for ev in (e_kirim, e_enter, e_edit, e_setuju, e_batal):
+        for ev in (e_kirim, e_enter, e_edit, e_edit_enter, e_setuju, e_batal):
             ev.then(simpan_sesi, [chatbot, agent_state, daftar_sesi, sesi_aktif], keluaran_sesi, queue=False)
         stop_btn.click(
             tandai_dihentikan, [chatbot], [chatbot, maskot_html],
-            cancels=[e_kirim, e_enter, e_edit, e_setuju, e_batal],
+            cancels=[e_kirim, e_enter, e_edit, e_edit_enter, e_setuju, e_batal],
         )
 
         reset_btn.click(reset_sesi, None, keluaran).then(
@@ -2691,9 +2728,10 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 gr.update(visible=False),
                 gr.update(visible=False),
                 "",
+                gr.update(visible=True),
             ),
             [daftar_sesi],
-            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row, edit_row, edit_open_btn, ringkasan_acc, ringkasan_box],
+            [sesi_aktif, riwayat_radio, judul_html, hero_col, chat_col, saran_row, edit_row, edit_open_btn, ringkasan_acc, ringkasan_box, composer_row],
             queue=False,
         )
         riwayat_radio.input(
@@ -2705,7 +2743,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                 edit_open_btn, ringkasan_acc, ringkasan_box,
             ],
             queue=False,
-        ).then(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
+        ).then(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, composer_row], queue=False)
 
         mode_radio.change(
             ganti_mode, [mode_radio], [routing_html, panel_btn, panel_col, panel_tampil],

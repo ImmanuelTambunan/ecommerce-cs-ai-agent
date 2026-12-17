@@ -215,7 +215,7 @@ def _resp_text(text: str):
 
 
 def test_react_agent_multi_langkah_dan_self_correction(monkeypatch):
-    assert DEFAULT_MODEL == "gemini-3.5-flash"
+    assert DEFAULT_MODEL == "gemini-3.5-flash-lite"
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
 
     # Skenario:
@@ -244,9 +244,9 @@ def test_react_agent_multi_langkah_dan_self_correction(monkeypatch):
     assert agen.last_trace[2]["actions"][0]["protocol"] == "RAG"
     assert agen.last_trace[2]["observations"][0]["result"]["ditemukan"] is True
 
-    # Pastikan automatic_function_calling dimatikan, thought diminta, dan model memakai gemini-3.5-flash
+    # Pastikan automatic_function_calling dimatikan, thought diminta, dan model memakai DEFAULT_MODEL
     model_used, cfg = dummy_client.models.configs[0]
-    assert model_used == "gemini-3.5-flash"
+    assert model_used == DEFAULT_MODEL
     assert cfg.automatic_function_calling.disable is True
     assert cfg.thinking_config.include_thoughts is True
 

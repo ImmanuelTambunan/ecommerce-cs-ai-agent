@@ -26,7 +26,8 @@ from .rag_tool import cari_sop
 # override=True: nilai di .env proyek selalu menang atas environment variable Windows yang lama
 load_dotenv(override=True)
 
-DEFAULT_MODEL = "gemini-3.5-flash"  # sesuai ketentuan Tugas 4 (Gemini 2.5 Flash)
+# Flash-Lite: ±1-2 detik per langkah ReAct (gemini-3.5-flash sering padat: 20-60 detik per langkah)
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_ITERATIONS = 8  # cukup untuk skenario status + SOP + stok + retur + 1x koreksi diri
 
 # Percobaan ulang otomatis untuk gangguan sementara dari server Gemini (mis. 503 "high demand").
@@ -37,10 +38,10 @@ REQUEST_TIMEOUT_MS = 60_000
 
 # Model cadangan (lebih ringan) bila model utama sedang padat di server Gemini.
 # Isi GEMINI_FALLBACK_MODEL kosong di .env untuk mematikan peralihan otomatis.
-DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK_MODEL = "gemini-3.1-flash-lite"
 # Bila model utama belum mengirim respons pertama dalam batas ini (detik), agen tidak
 # menunggu sampai REQUEST_TIMEOUT_MS habis, tetapi langsung beralih ke model cadangan.
-BATAS_RESPONS_PERTAMA_DETIK = 15.0
+BATAS_RESPONS_PERTAMA_DETIK = 8.0
 # Lama (detik) model utama dilewati setelah terdeteksi lambat/sibuk, agar langkah dan
 # pesan berikutnya tidak membayar waktu tunggu yang sama berulang kali.
 JEDA_PEMULIHAN_MODEL_DETIK = 300.0
@@ -226,6 +227,7 @@ Aturan ketat yang wajib kamu patuhi:
 5. **Bahasa:** Jawab dalam Bahasa Indonesia yang jelas, ringkas, dan membantu.
 6. **Jejak Penalaran:** Sebelum setiap pemanggilan tool, tulis satu kalimat singkat alasanmu (contoh: "Saya perlu mengecek status pesanan SM-1002 terlebih dahulu."), lalu panggil tool-nya.
 7. **Persetujuan Pelanggan (Human-in-the-Loop):** `buat_pengajuan_retur` mengubah data. Pastikan datanya lengkap (ID pesanan, alasan, dan ukuran baru bila tukar ukuran) sebelum memanggilnya. Jika tool membalas `menunggu_konfirmasi: true`, JANGAN memanggilnya lagi pada giliran itu; ringkas detail pengajuan dan minta pelanggan menekan tombol **Setujui** atau membalas "ya". Jika pelanggan menyetujui, panggil kembali tool tersebut dengan detail yang sama.
+8. **Efisiensi (jawab secepat mungkin):** Panggil SEKALIGUS dalam satu langkah semua tool yang tidak saling bergantung (misalnya `cek_status_pesanan` dan `cari_sop` bersamaan). Cukup satu kali `cari_sop` per topik dengan kueri yang lengkap; jangan mengulang pencarian yang hasilnya sudah ada. Untuk sapaan atau pertanyaan yang jelas di luar topik toko, langsung jawab tanpa memanggil tool.
 """
 
 RAG_TOOL_DECLARATION = types.FunctionDeclaration(

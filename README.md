@@ -239,7 +239,7 @@ Buka `http://127.0.0.1:7860` (jika port terpakai, Gradio otomatis memilih port b
 
 > **Kuota Gemini:** paket gratis dibatasi sekitar 20 permintaan per hari per model, dan satu giliran agen dapat memakai beberapa permintaan API (tergantung jumlah langkah *tool calling* / *retry*). Jika kuota habis, tunggu reset harian atau ganti API key di `.env`.
 
-> **Model cadangan otomatis (agar respons tetap cepat):** bila `GEMINI_MODEL` sedang padat di server Gemini (galat 503/504/429) atau belum merespons dalam 15 detik, agen langsung beralih ke `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`) dan memakainya selama 5 menit sebelum mencoba model utama lagi. Peralihan tampil sebagai langkah **Ganti Model** di jejak ReAct. Atur batas tunggu lewat `GEMINI_FIRST_RESPONSE_TIMEOUT` (detik, `0` = mati) atau kosongkan `GEMINI_FALLBACK_MODEL` untuk mematikan fitur ini.
+> **Model cadangan otomatis (agar respons tetap cepat):** bila `GEMINI_MODEL` sedang padat di server Gemini (galat 503/504/429) atau belum merespons dalam 8 detik, agen langsung beralih ke `GEMINI_FALLBACK_MODEL` (default `gemini-3.1-flash-lite`) dan memakainya selama 5 menit sebelum mencoba model utama lagi. Peralihan tampil sebagai langkah **Ganti Model** di jejak ReAct. Atur batas tunggu lewat `GEMINI_FIRST_RESPONSE_TIMEOUT` (detik, `0` = mati) atau kosongkan `GEMINI_FALLBACK_MODEL` untuk mematikan fitur ini.
 
 ---
 
