@@ -2,10 +2,10 @@
 app.py - Dashboard web interaktif EduDesk AI (Milestone 5).
 
 Menjalankan dashboard Gradio lokal (python app.py) dengan:
-- Jawaban model secara streaming + manajemen room & riwayat multi-turn
-- Rename room chat, edit pesan terakhir pengguna & salin ringkasan percakapan
+- Jawaban model secara streaming + manajemen room, pin room (maks. 3), & riwayat multi-turn
+- Rename room chat, edit pesan terakhir pengguna, ringkasan & unduh percakapan
 - Jejak penalaran ReAct, panel dokumen rujukan SOP, dan indikator status alat MCP/RAG
-- Konfirmasi Human-in-the-Loop untuk aksi pengubah data
+- Konfirmasi Human-in-the-Loop untuk aksi pengubah data & pengaturan sesi
 
 Jalankan:  python app.py   (lalu buka http://127.0.0.1:7860)
 """
@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sqlite3
+import tempfile
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -32,6 +33,7 @@ load_dotenv(override=True)
 
 REPO_ROOT = Path(__file__).resolve().parent
 FEEDBACK_PATH = REPO_ROOT / "data" / "umpan_balik.jsonl"
+MAX_PINNED_ROOMS = 3
 
 TOOLS: dict[str, tuple[str, str]] = {
     "cari_sop": ("RAG", "Cari SOP & kebijakan (ChromaDB hybrid search)"),
@@ -322,8 +324,8 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 
 /* ---------- Sidebar ---------- */
 #sidebar {{
-    flex: 0 0 282px !important;
-    min-width: 282px !important;
+    flex: 0 0 286px !important;
+    min-width: 286px !important;
     border-top: 4px solid var(--maroon) !important;
 }}
 .brand {{
@@ -364,7 +366,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     flex: 1 1 0 !important;
     justify-content: center !important;
     border-radius: 9px !important;
-    font-size: .82rem !important;
+    font-size: .8rem !important;
     color: var(--maroon-tua) !important;
     border: none !important;
     padding: 6px 0 !important;
@@ -380,7 +382,7 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     padding: 8px 0 0 !important;
     border: none !important;
     background: transparent !important;
-    max-height: calc(100vh - 380px);
+    max-height: calc(100vh - 410px);
     overflow-y: auto;
     overflow-x: hidden;
 }}
@@ -403,14 +405,14 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     background: #fdf8fa;
     border: 1px solid #e4ccd3;
 }}
-#rename-input input {{
+#rename-input input, #sop-filter-input input, #setting-model-input input {{
     background: #fff !important;
     border: 1px solid #d5b6c0 !important;
     border-radius: 8px !important;
     padding: 6px 9px !important;
     font-size: .8rem !important;
 }}
-#rename-btn {{
+#rename-btn, #pin-btn, #reset-db-btn {{
     margin-top: 6px !important;
     background: var(--maroon-muda) !important;
     color: var(--maroon-tua) !important;
@@ -421,10 +423,11 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     padding: 5px 10px !important;
     box-shadow: none !important;
 }}
-#rename-btn:hover {{
+#rename-btn:hover, #pin-btn:hover, #reset-db-btn:hover {{
     background: var(--maroon) !important;
     color: #fff !important;
 }}
+.room-actions {{ gap: 6px !important; margin-top: 4px; }}
 
 .label-kecil {{
     font-size: .74rem;
@@ -484,6 +487,13 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     background: var(--maroon-muda) !important;
     color: var(--maroon-tua) !important;
 }}
+
+#setting-acc {{
+    border: 1px solid #e2cbd2 !important;
+    border-radius: var(--radius-kecil) !important;
+    background: #fdf9fa !important;
+}}
+#setting-acc .label-wrap {{ font-size: .8rem !important; font-weight: 700 !important; color: var(--maroon-tua) !important; padding: 6px 10px !important; }}
 
 .infra {{
     border: 1px solid #dcc4cc;
@@ -780,19 +790,6 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     border-radius: 12px !important;
 }}
 
-/* Indikator status & typing aktif */
-.typing-pill {{
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: #fdf6e6;
-    border: 1px solid #e6cfa0;
-    color: var(--maroon-tua);
-    font-size: .79rem;
-    font-weight: 600;
-}}
 .typing-dots {{
     display: inline-flex;
     align-items: center;
@@ -1277,9 +1274,8 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 @media (max-width: 1100px) {{
     #shell {{ flex-wrap: wrap !important; }}
     #sidebar, #inspector {{ flex: 1 1 100% !important; }}
-    #main {{ order: -1; }}  /* area obrolan tetap paling atas saat kolom menumpuk */
+    #main {{ order: -1; }}
 }}
-/* Tampilan ponsel: satu kolom, kontrol tetap bisa disentuh dengan nyaman */
 @media (max-width: 760px) {{
     #main {{ min-width: 0 !important; flex: 1 1 100% !important; }}
     #topbar {{ flex-wrap: wrap !important; gap: 6px !important; }}
@@ -1329,8 +1325,6 @@ def siapkan_sistem() -> dict[str, tuple[bool, str]]:
     try:
         koleksi = search_engine._load_chroma_collection()
         search_engine._load_bm25_index()
-        # Pemanasan model embedding sejak awal agar pertanyaan SOP pertama tidak tertunda
-        # beberapa detik akibat memuat Sentence-Transformers secara lazy.
         search_engine.embed_query("pemanasan model embedding")
         status["Knowledge Base"] = (True, f"ChromaDB · {koleksi.count()} chunk SOP")
     except Exception as exc:  # pragma: no cover
@@ -1541,6 +1535,18 @@ def _label_waktu(waktu: datetime) -> str:
     return f"{waktu.day} {_BULAN[waktu.month - 1][:3]}, {waktu:%H:%M}"
 
 
+def _urutkan_sesi(daftar: list[dict] | None) -> list[dict]:
+    items = list(daftar or [])
+    return sorted(
+        items,
+        key=lambda s: (
+            1 if s.get("pinned") else 0,
+            s.get("waktu") or datetime.min,
+        ),
+        reverse=True,
+    )
+
+
 def judul_sesi(riwayat: list[dict] | None) -> str:
     pertanyaan = _pertanyaan(riwayat)
     if not pertanyaan:
@@ -1553,7 +1559,12 @@ def judul_sesi(riwayat: list[dict] | None) -> str:
 
 
 def pilihan_riwayat(daftar: list[dict]) -> list[tuple[str, str]]:
-    return [(f"{s['judul']}\n{_label_waktu(s['waktu'])}", str(s["id"])) for s in daftar]
+    terurut = _urutkan_sesi(daftar)
+    hasil = []
+    for s in terurut:
+        prefix = "📌 " if s.get("pinned") else ""
+        hasil.append((f"{prefix}{s['judul']}\n{_label_waktu(s['waktu'])}", str(s["id"])))
+    return hasil
 
 
 def render_judul(judul: str) -> str:
@@ -1599,9 +1610,10 @@ def hitung_saran(agen: Any) -> list[tuple[str, str]]:
     ]
 
 
-def daftar_dokumen_sop() -> list[tuple[str, str, str]]:
+def daftar_dokumen_sop(filter_teks: str = "") -> list[tuple[str, str, str]]:
     from ecommerce_cs_ai_agent import knowledge_base as kb
 
+    q = (filter_teks or "").strip().lower()
     hasil = []
     for path in sorted(kb.CORPUS_DIR.glob("*.txt")):
         try:
@@ -1613,7 +1625,10 @@ def daftar_dokumen_sop() -> list[tuple[str, str, str]]:
             rapi = re.sub(rf"\b{kata}\b", kata.upper(), rapi)
         rapi = re.sub(r"\bDan\b", "dan", rapi)
         rapi = re.sub(r"\s*\(Frequently Asked Questions\)|\s*Platform Sekolahmart", "", rapi).strip()
-        hasil.append((rapi, kb.KATEGORI.get(path.stem, "Umum"), path.name))
+        kategori = kb.KATEGORI.get(path.stem, "Umum")
+        if q and q not in rapi.lower() and q not in kategori.lower() and q not in path.stem.lower():
+            continue
+        hasil.append((rapi, kategori, path.name))
     return hasil
 
 
@@ -1681,7 +1696,6 @@ _POLA_SITASI = re.compile(
 
 
 def _sumber_unik(sumber: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Membuang potongan SOP ganda (file + chunk sama) agar penomoran rujukan konsisten."""
     unik, terlihat = [], set()
     for item in sumber or []:
         kunci = (str(item.get("source_file")), str(item.get("chunk_index")))
@@ -1697,11 +1711,6 @@ def _cuplikan(teks: Any, batas: int = 420) -> str:
 
 
 def tautkan_sitasi(teks: str, sumber: list[dict[str, Any]]) -> str:
-    """Mengubah penanda `[Sumber: file, chunk #n]` di jawaban menjadi chip sitasi bernomor.
-
-    Nomor chip sama dengan nomor kartu rujukan di bawah jawaban, dan arahkan kursor ke chip
-    untuk melihat cuplikan SOP yang menjadi dasar jawaban (grounding interaktif).
-    """
     unik = _sumber_unik(sumber)
 
     def _ganti(m: re.Match) -> str:
@@ -1723,7 +1732,6 @@ def tautkan_sitasi(teks: str, sumber: list[dict[str, Any]]) -> str:
 
 
 def render_rujukan(sumber: list[dict[str, Any]]) -> str:
-    """Kartu rujukan SOP di bawah jawaban: klik untuk membuka cuplikan dokumen yang dipakai."""
     unik = _sumber_unik(sumber)[:6]
     if not unik:
         return ""
@@ -1799,22 +1807,23 @@ def render_hitl(aksi: dict[str, Any] | None) -> str:
     )
 
 
-def render_sesi(agen: Any) -> str:
+def render_sesi(agen: Any, latensi_terakhir: float | None = None, jumlah_tool: int = 0) -> str:
     if agen is None:
         return "Sesi belum dimulai · Memori percakapan kosong · Human-in-the-Loop: aktif"
     giliran = getattr(agen, "jumlah_giliran", 0)
+    extra = ""
+    if latensi_terakhir is not None:
+        extra = f" · Respon terakhir: {latensi_terakhir:.1f}s ({jumlah_tool}x tool)"
     return (
-        f"Memori sesi: {giliran} giliran pelanggan tersimpan (multi-turn) · "
-        "Human-in-the-Loop: aktif"
+        f"Memori sesi: {giliran} giliran tersimpan · "
+        f"Human-in-the-Loop: {'aktif' if getattr(agen, 'wajib_konfirmasi', True) else 'nonaktif'}{extra}"
     )
 
 
 def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any) -> str:
-    """Menyusun ringkasan percakapan siap salin untuk laporan praktikum."""
     riwayat = riwayat or []
     giliran = getattr(agen, "jumlah_giliran", len(_pertanyaan(riwayat)))
     jejak = getattr(agen, "last_trace", None) or []
-    # Nama alat tersimpan di daftar "actions" tiap langkah jejak ReAct
     alat_dipakai = sorted({
         str(aksi.get("tool"))
         for item in jejak
@@ -1823,7 +1832,7 @@ def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any)
         if isinstance(aksi, dict) and aksi.get("tool")
     })
     baris = [
-        f"=== RINGKASAN PERCAKAPAN EDUDESK AI ===",
+        "=== RINGKASAN PERCAKAPAN EDUDESK AI ===",
         f"Room / Topik : {judul or 'Percakapan baru'}",
         f"Waktu Cetak  : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"Jumlah Giliran: {giliran}",
@@ -1831,26 +1840,42 @@ def buat_ringkasan_percakapan(judul: str, riwayat: list[dict] | None, agen: Any)
         "--- Riwayat Pesan ---",
     ]
     for msg in riwayat:
-        if not isinstance(msg, dict):
-            continue
-        if msg.get("metadata"):
+        if not isinstance(msg, dict) or msg.get("metadata"):
             continue
         role = msg.get("role")
         if role not in ("user", "assistant"):
             continue
         teks = _teks_konten(msg.get("content")).strip()
-        if not teks or "<div class=\"order-card\"" in teks or "<div class=\"rujukan\"" in teks:
+        if not teks or '<div class="order-card"' in teks or '<div class="rujukan"' in teks:
             continue
         label = "Pelanggan" if role == "user" else "EduDesk AI"
-        teks_bersih = re.sub(r"<[^>]+>", " ", teks)
-        teks_bersih = " ".join(teks_bersih.split())
+        teks_bersih = " ".join(re.sub(r"<[^>]+>", " ", teks).split())
         baris.append(f"[{label}] {teks_bersih}")
     return "\n".join(baris)
 
 
-def _buat_agen() -> tuple[Any | None, str | None]:
+def unduh_ringkasan_file(teks_ringkasan: str) -> str | None:
+    if not (teks_ringkasan or "").strip():
+        return None
+    tmp = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        prefix="edudesk_ringkasan_",
+        suffix=".txt",
+        delete=False,
+    )
+    tmp.write(teks_ringkasan)
+    tmp.close()
+    return tmp.name
+
+
+def _buat_agen(model_override: str | None = None, wajib_konfirmasi: bool = True) -> tuple[Any | None, str | None]:
     try:
-        agen = EduDeskAgent(verbose=False, wajib_konfirmasi=True)
+        model_bersih = (model_override or "").strip() or None
+        if model_bersih:
+            agen = EduDeskAgent(model=model_bersih, verbose=False, wajib_konfirmasi=wajib_konfirmasi)
+        else:
+            agen = EduDeskAgent(verbose=False, wajib_konfirmasi=wajib_konfirmasi)
         return agen, None
     except ValueError as exc:
         return None, f"[KONFIGURASI] {exc} Salin `.env.example` menjadi `.env`, isi API key, lalu jalankan ulang aplikasi."
@@ -1858,7 +1883,18 @@ def _buat_agen() -> tuple[Any | None, str | None]:
         return None, f"[ERROR] Agen gagal dimulai ({type(exc).__name__}: {exc})."
 
 
-def _keluaran(riwayat, agen, sumber, alat, jejak, teks_input="", maskot=None, rute=None):
+def _keluaran(
+    riwayat,
+    agen,
+    sumber,
+    alat,
+    jejak,
+    teks_input="",
+    maskot=None,
+    rute=None,
+    latensi_terakhir: float | None = None,
+    jumlah_tool: int = 0,
+):
     aksi = getattr(agen, "aksi_menunggu", None) if agen is not None else None
     return (
         riwayat,
@@ -1869,7 +1905,7 @@ def _keluaran(riwayat, agen, sumber, alat, jejak, teks_input="", maskot=None, ru
         jejak,
         gr.update(visible=bool(aksi)),
         render_hitl(aksi),
-        render_sesi(agen),
+        render_sesi(agen, latensi_terakhir=latensi_terakhir, jumlah_tool=jumlah_tool),
         maskot if maskot is not None else gr.update(),
         rute if rute is not None else gr.update(),
     )
@@ -1882,7 +1918,15 @@ def _set_atribut(agen: Any, nama: str, nilai: Any) -> None:
         pass
 
 
-def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: bool = True):
+def stream_chat(
+    pesan: str,
+    riwayat: list[dict] | None,
+    agen: Any,
+    hitung_rute: bool = True,
+    model_override: str | None = None,
+    wajib_konfirmasi: bool = True,
+    maks_turn_konteks: int = 12,
+):
     riwayat = list(riwayat or [])
     pesan = (pesan or "").strip()
     alat = status_alat_awal()
@@ -1897,7 +1941,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
 
     riwayat.append({"role": "user", "content": pesan})
     if agen is None:
-        agen, galat = _buat_agen()
+        agen, galat = _buat_agen(model_override=model_override, wajib_konfirmasi=wajib_konfirmasi)
         if galat:
             riwayat.append({"role": "assistant", "content": galat})
             yield _keluaran(
@@ -1906,6 +1950,15 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                 rute=rute_html,
             )
             return
+    else:
+        _set_atribut(agen, "wajib_konfirmasi", bool(wajib_konfirmasi))
+
+    # Batasi histori internal agen jika sudah melewati batas turn agar tetap hemat token & cepat
+    if maks_turn_konteks and hasattr(agen, "history") and isinstance(getattr(agen, "history"), list):
+        batas_item = max(2, int(maks_turn_konteks) * 2)
+        if len(agen.history) > batas_item:
+            agen.history = agen.history[-batas_item:]
+
     _set_atribut(agen, "_konteks_terakhir", None)
 
     langkah: list[dict[str, str]] = []
@@ -1923,7 +1976,9 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
     sejak_yield = time.perf_counter()
     di_luar_domain = False
     tool_sukses = False
+    total_panggilan_tool = 0
     mulai = time.perf_counter()
+
     yield _keluaran(
         riwayat, agen, sumber, alat, [],
         maskot=render_maskot(ekspresi, mikro, aktif_proses=True),
@@ -1956,7 +2011,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                 buffer += ev["teks"]
                 _set_jawaban(buffer)
                 ekspresi, mikro = "menulis", MIKROKOPI["menulis"]
-                if (time.perf_counter() - sejak_yield) < 0.045:
+                if (time.perf_counter() - sejak_yield) < 0.085:
                     continue
                 sejak_yield = time.perf_counter()
             elif tipe == "retry" and ev["jenis"] == "fallback_non_stream":
@@ -1986,6 +2041,7 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
                     "isi": _md_kode(ev["teks"]),
                 })
             elif tipe == "action":
+                total_panggilan_tool += 1
                 st = alat.setdefault(ev["tool"], {"status": "siap", "panggilan": 0, "durasi": None})
                 st["status"] = "berjalan"
                 st["panggilan"] += 1
@@ -2058,6 +2114,8 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
             yield _keluaran(
                 riwayat, agen, sumber, alat, agen.last_trace,
                 maskot=render_maskot(ekspresi, mikro, aktif_proses=(tipe not in ("final", "error"))),
+                latensi_terakhir=round(time.perf_counter() - mulai, 2),
+                jumlah_tool=total_panggilan_tool,
             )
     except Exception as exc:  # pragma: no cover
         _set_jawaban(
@@ -2076,7 +2134,12 @@ def stream_chat(pesan: str, riwayat: list[dict] | None, agen: Any, hitung_rute: 
     if getattr(agen, "aksi_menunggu", None):
         ekspresi, mikro = "menunggu", MIKROKOPI["menunggu"]
     _perbarui_jejak(selesai=True)
-    yield _keluaran(riwayat, agen, sumber, alat, agen.last_trace, maskot=render_maskot(ekspresi, mikro, aktif_proses=False))
+    yield _keluaran(
+        riwayat, agen, sumber, alat, agen.last_trace,
+        maskot=render_maskot(ekspresi, mikro, aktif_proses=False),
+        latensi_terakhir=round(time.perf_counter() - mulai, 2),
+        jumlah_tool=total_panggilan_tool,
+    )
 
 
 def setujui_aksi(riwayat, agen):
@@ -2153,6 +2216,30 @@ def buka_editor_pesan_terakhir(riwayat: list[dict] | None):
     return gr.update(visible=True), teks
 
 
+def toggle_pin_room(daftar: list[dict] | None, aktif: str | None):
+    daftar = list(daftar or [])
+    if not aktif:
+        gr.Warning("Pilih atau mulai percakapan terlebih dahulu untuk menyematkan room.")
+        return daftar, gr.update()
+    entri = next((s for s in daftar if str(s["id"]) == str(aktif)), None)
+    if entri is None:
+        return daftar, gr.update()
+
+    sekarang_pin = bool(entri.get("pinned"))
+    if not sekarang_pin:
+        jumlah_pin = sum(1 for s in daftar if s.get("pinned"))
+        if jumlah_pin >= MAX_PINNED_ROOMS:
+            gr.Warning(f"Maksimal {MAX_PINNED_ROOMS} room yang dapat disematkan. Lepas salah satu pin terlebih dahulu.")
+            return daftar, gr.update()
+        entri["pinned"] = True
+        gr.Info(f"Room '{entri['judul']}' disematkan ke atas.")
+    else:
+        entri["pinned"] = False
+        gr.Info(f"Sematan room '{entri['judul']}' dilepas.")
+
+    return daftar, gr.update(choices=pilihan_riwayat(daftar), value=str(aktif))
+
+
 def simpan_nama_room(nama_baru: str, riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None, aktif: str | None):
     bersih = " ".join((nama_baru or "").split()).strip()
     daftar = list(daftar or [])
@@ -2166,6 +2253,7 @@ def simpan_nama_room(nama_baru: str, riwayat: list[dict] | None, agen: Any, daft
             "id": aktif,
             "judul": bersih[:48],
             "waktu": sekarang,
+            "pinned": False,
             "riwayat": list(riwayat or []),
             "agen": agen,
         })
@@ -2193,6 +2281,7 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
                 "id": aktif,
                 "judul": judul_sesi(riwayat),
                 "waktu": sekarang,
+                "pinned": False,
                 "riwayat": list(riwayat or []),
                 "agen": agen,
             })
@@ -2216,19 +2305,42 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
     )
 
 
-def kirim_edit_pesan(teks_edit: str, riwayat: list[dict] | None, agen: Any):
+def kirim_edit_pesan(
+    teks_edit: str,
+    riwayat: list[dict] | None,
+    agen: Any,
+    model_override: str | None = None,
+    wajib_konfirmasi: bool = True,
+    maks_turn_konteks: int = 12,
+):
     bersih = (teks_edit or "").strip()
     riwayat_potong = list(riwayat or [])
     idx = _indeks_pesan_user_terakhir(riwayat_potong)
     if not bersih or idx is None:
-        yield from stream_chat("", riwayat_potong, agen, hitung_rute=True)
+        yield from stream_chat(
+            "",
+            riwayat_potong,
+            agen,
+            hitung_rute=True,
+            model_override=model_override,
+            wajib_konfirmasi=wajib_konfirmasi,
+            maks_turn_konteks=maks_turn_konteks,
+        )
         return
+
     riwayat_potong = riwayat_potong[:idx]
-    # Mundurkan memori agen satu giliran saja; giliran-giliran sebelumnya tetap diingat
-    # (sebelumnya agen dibuat ulang sehingga seluruh konteks percakapan hilang).
     if agen is not None and hasattr(agen, "batalkan_giliran_terakhir"):
         agen.batalkan_giliran_terakhir()
-    yield from stream_chat(bersih, riwayat_potong, agen, hitung_rute=True)
+
+    yield from stream_chat(
+        bersih,
+        riwayat_potong,
+        agen,
+        hitung_rute=True,
+        model_override=model_override,
+        wajib_konfirmasi=wajib_konfirmasi,
+        maks_turn_konteks=maks_turn_konteks,
+    )
 
 
 def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
@@ -2260,14 +2372,20 @@ def muat_sesi(pilihan: str | None, daftar: list[dict] | None):
 
 
 def ganti_mode(mode: str):
-    # Mode Demo dipilih untuk melihat sisi teknis, jadi panel sitasi & status alat langsung dibuka;
-    # Mode Pelanggan (bawaan) tetap tanpa panel teknis.
     demo = mode == "Demo"
     return gr.update(visible=demo), gr.update(visible=demo), gr.update(visible=demo), demo
 
 
+def reset_db_simulasi():
+    from ecommerce_cs_ai_agent.init_db import init_database
+
+    init_database()
+    gr.Info("Database simulasi SQLite berhasil direset ke kondisi awal.")
+    return render_sesi(None)
+
+
 def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
-    model = (status or {}).get("LLM", (True, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL))[1]
+    model_awal = (status or {}).get("LLM", (True, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL))[1]
     with gr.Blocks(title="EduDesk AI — Asisten Layanan Pelanggan SekolahMart", fill_width=True) as demo:
         agent_state = gr.State(value=None)
         daftar_sesi = gr.State(value=[])
@@ -2278,7 +2396,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         isi_ke_input: list[tuple[gr.Button, str]] = []
 
         with gr.Row(elem_id="shell", equal_height=True):
-            with gr.Column(scale=0, min_width=282, elem_id="sidebar") as sidebar_col:
+            with gr.Column(scale=0, min_width=286, elem_id="sidebar") as sidebar_col:
                 gr.HTML(
                     f'<div class="brand"><div class="logo">{_SVG_MASKOT}</div><div>'
                     '<div class="nama">EduDesk AI</div><div class="sub">CS Copilot · SekolahMart</div></div></div>'
@@ -2287,29 +2405,36 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                     with gr.Tab("Obrolan"):
                         reset_btn = gr.Button("+ Percakapan Baru", elem_id="new-chat")
                         with gr.Column(elem_classes=["rename-box"]):
-                            gr.HTML('<div class="label-kecil">Ubah Nama Room</div>')
+                            gr.HTML('<div class="label-kecil">Kelola Room</div>')
                             rename_input = gr.Textbox(
-                                placeholder="Contoh: Cek Pesanan SM-1002",
+                                placeholder="Nama room baru…",
                                 show_label=False,
                                 container=False,
                                 elem_id="rename-input",
                             )
-                            rename_btn = gr.Button("Simpan Nama Room", elem_id="rename-btn", size="sm")
+                            with gr.Row(elem_classes=["room-actions"]):
+                                rename_btn = gr.Button("Simpan Nama", elem_id="rename-btn", size="sm")
+                                pin_btn = gr.Button(f"📌 Pin (Maks {MAX_PINNED_ROOMS})", elem_id="pin-btn", size="sm")
                         gr.HTML('<div class="label-kecil">Riwayat Percakapan</div>')
                         riwayat_radio = gr.Radio(
                             choices=[], value=None, show_label=False, container=False, elem_id="riwayat"
                         )
                         gr.HTML(
-                            '<div class="kosong">Sesi aktif tersimpan selama aplikasi berjalan. '
-                            "Klik untuk melanjutkan percakapan.</div>"
+                            f'<div class="kosong">Maksimal {MAX_PINNED_ROOMS} room bisa disematkan ke atas. '
+                            "Sesi tersimpan selama aplikasi berjalan.</div>"
                         )
                     with gr.Tab("SOP"):
-                        gr.HTML(
-                            '<div class="label-kecil">Dokumen Knowledge Base</div>'
-                            '<div class="kosong">Pilih dokumen untuk menanyakan ringkasannya ke agen.</div>'
+                        gr.HTML('<div class="label-kecil">Dokumen Knowledge Base</div>')
+                        sop_filter = gr.Textbox(
+                            placeholder="Cari judul atau kategori SOP…",
+                            show_label=False,
+                            container=False,
+                            elem_id="sop-filter-input",
                         )
+                        sop_btns: list[gr.Button] = []
                         for judul, kategori, _ in daftar_dokumen_sop():
                             tombol = gr.Button(f"{judul}\n{kategori}", elem_classes=["daftar-btn"], size="sm")
+                            sop_btns.append(tombol)
                             isi_ke_input.append((tombol, f"Jelaskan ringkas isi dokumen {judul}."))
                     with gr.Tab("Alat"):
                         gr.HTML(
@@ -2319,6 +2444,27 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                         for nama, (proto, desk) in TOOLS.items():
                             tombol = gr.Button(f"{nama} · {proto}\n{desk}", elem_classes=["daftar-btn"], size="sm")
                             isi_ke_input.append((tombol, CONTOH_ALAT[nama]))
+
+                with gr.Accordion("⚙ Pengaturan Sesi", open=False, elem_id="setting-acc"):
+                    setting_model = gr.Textbox(
+                        label="Model Gemini (opsional)",
+                        value="",
+                        placeholder=str(model_awal),
+                        elem_id="setting-model-input",
+                    )
+                    setting_hitl = gr.Checkbox(
+                        label="Wajib konfirmasi HITL sebelum retur",
+                        value=True,
+                    )
+                    setting_max_turn = gr.Slider(
+                        label="Batas memori giliran konteks",
+                        minimum=4,
+                        maximum=24,
+                        step=2,
+                        value=12,
+                    )
+                    reset_db_btn = gr.Button("Reset Data Simulasi SQLite", elem_id="reset-db-btn", size="sm")
+
                 gr.HTML(render_infra(status))
 
             with gr.Column(scale=1, min_width=440, elem_id="main"):
@@ -2329,7 +2475,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                         ["Pelanggan", "Demo"], value="Pelanggan", show_label=False, container=False,
                         elem_id="mode", scale=0,
                     )
-                    gr.HTML(f'<span class="model-pill">{_IKON_GEMBOK}{html.escape(str(model))}</span>', scale=0)
+                    gr.HTML(f'<span class="model-pill">{_IKON_GEMBOK}{html.escape(str(model_awal))}</span>', scale=0)
                     panel_btn = gr.Button("◨", elem_classes=["ikon-btn"], scale=0, min_width=34, visible=False)
                 banner = banner_musiman()
                 if banner:
@@ -2376,7 +2522,12 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             )
                             edit_save_btn = gr.Button("Kirim Ulang", elem_id="edit-save-btn", scale=0, min_width=0)
                             edit_cancel_btn = gr.Button("Batal", elem_id="edit-cancel-btn", scale=0, min_width=0)
-                        with gr.Accordion("📋 Ringkasan Percakapan untuk Laporan (Klik untuk Salin)", open=False, elem_id="ringkasan-acc", visible=False) as ringkasan_acc:
+                        with gr.Accordion(
+                            "📋 Ringkasan Percakapan untuk Laporan (Klik untuk Salin / Unduh)",
+                            open=False,
+                            elem_id="ringkasan-acc",
+                            visible=False,
+                        ) as ringkasan_acc:
                             ringkasan_box = gr.Textbox(
                                 value="",
                                 show_label=False,
@@ -2385,6 +2536,8 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                                 buttons=["copy"],
                                 elem_id="ringkasan-box",
                             )
+                            unduh_ringkasan_btn = gr.Button("⬇ Unduh Ringkasan (.txt)", size="sm")
+                            unduh_file_out = gr.File(label="Berkas Ringkasan", visible=False)
                     with gr.Group(visible=False, elem_classes=["hitl-box"]) as hitl_group:
                         hitl_html = gr.HTML()
                         with gr.Row(elem_id="hitl-tombol"):
@@ -2422,12 +2575,38 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
             tombol.click(fn=lambda daftar, i=i: daftar[i], inputs=saran_state, outputs=msg_input, queue=False)
         msg_input.input(None, None, None, js=JS_MENGETIK)
 
+        def _filter_sop_ui(teks: str):
+            cocok = daftar_dokumen_sop(teks)
+            updates = []
+            for i, btn in enumerate(sop_btns):
+                if i < len(cocok):
+                    judul, kategori, _ = cocok[i]
+                    updates.append(gr.update(visible=True, value=f"{judul}\n{kategori}"))
+                else:
+                    updates.append(gr.update(visible=False))
+            return updates
+
+        sop_filter.input(_filter_sop_ui, [sop_filter], sop_btns, queue=False)
+
         rename_btn.click(
             simpan_nama_room,
             [rename_input, chatbot, agent_state, daftar_sesi, sesi_aktif],
             [daftar_sesi, sesi_aktif, riwayat_radio, judul_html, rename_input],
             queue=False,
         )
+        pin_btn.click(
+            toggle_pin_room,
+            [daftar_sesi, sesi_aktif],
+            [daftar_sesi, riwayat_radio],
+            queue=False,
+        )
+        reset_db_btn.click(reset_db_simulasi, None, [sesi_md], queue=False)
+
+        def _unduh_aksi(teks: str):
+            path = unduh_ringkasan_file(teks)
+            return gr.update(value=path, visible=bool(path))
+
+        unduh_ringkasan_btn.click(_unduh_aksi, [ringkasan_box], [unduh_file_out], queue=False)
 
         edit_open_btn.click(
             buka_editor_pesan_terakhir,
@@ -2462,9 +2641,24 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         edit_save_btn.click(tampilkan_chat, [edit_msg_box, chatbot], tampilan, queue=False)
         edit_save_btn.click(_sembunyikan_saran_dan_edit, None, [saran_row, edit_row, edit_msg_box], queue=False)
 
-        e_kirim = send_btn.click(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
-        e_enter = msg_input.submit(stream_chat, [msg_input, chatbot, agent_state], keluaran, trigger_mode="once")
-        e_edit = edit_save_btn.click(kirim_edit_pesan, [edit_msg_box, chatbot, agent_state], keluaran, trigger_mode="once")
+        e_kirim = send_btn.click(
+            stream_chat,
+            [msg_input, chatbot, agent_state, gr.State(True), setting_model, setting_hitl, setting_max_turn],
+            keluaran,
+            trigger_mode="once",
+        )
+        e_enter = msg_input.submit(
+            stream_chat,
+            [msg_input, chatbot, agent_state, gr.State(True), setting_model, setting_hitl, setting_max_turn],
+            keluaran,
+            trigger_mode="once",
+        )
+        e_edit = edit_save_btn.click(
+            kirim_edit_pesan,
+            [edit_msg_box, chatbot, agent_state, setting_model, setting_hitl, setting_max_turn],
+            keluaran,
+            trigger_mode="once",
+        )
         e_setuju = setujui_btn.click(setujui_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         e_batal = batal_btn.click(batalkan_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         for ev in (e_kirim, e_enter, e_edit, e_setuju, e_batal):
