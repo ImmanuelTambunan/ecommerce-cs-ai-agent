@@ -572,3 +572,21 @@ def test_gangguan_di_tengah_stream_dicoba_ulang_dan_teks_setengah_dibuang():
     isi = " ".join(str(m["content"]) for m in riwayat)
     assert "Jawaban setengah" not in isi
     assert riwayat[-1]["content"] == "Jawaban utuh."
+
+
+def test_judul_room_mengikuti_pesan_yang_disunting_kecuali_nama_manual():
+    agen, _ = _agen([])
+    awal = [{"role": "user", "content": "Cek status SM-1002"}, {"role": "assistant", "content": "ok"}]
+    daftar, aktif, *_ = app.simpan_sesi(awal, agen, [], None)
+    assert daftar[0]["judul"] == "Pesanan SM-1002"
+
+    # Pesan satu-satunya disunting menjadi topik lain -> judul ikut berubah
+    disunting = [{"role": "user", "content": "kekmana buat bolu kukus"}, {"role": "assistant", "content": "maaf"}]
+    daftar, aktif, _, judul_html, *_ = app.simpan_sesi(disunting, agen, daftar, aktif)
+    assert daftar[0]["judul"] == "kekmana buat bolu kukus"
+    assert "kekmana buat bolu kukus" in judul_html
+
+    # Nama yang diberi pengguna tidak ditimpa judul otomatis
+    daftar, aktif, *_ = app.simpan_nama_room("Room Demo Dosen", disunting, agen, daftar, aktif)
+    daftar, aktif, *_ = app.simpan_sesi(awal, agen, daftar, aktif)
+    assert daftar[0]["judul"] == "Room Demo Dosen"

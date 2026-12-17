@@ -227,7 +227,7 @@ Aturan ketat yang wajib kamu patuhi:
 5. **Bahasa:** Jawab dalam Bahasa Indonesia yang jelas, ringkas, dan membantu.
 6. **Jejak Penalaran:** Sebelum setiap pemanggilan tool, tulis satu kalimat singkat alasanmu (contoh: "Saya perlu mengecek status pesanan SM-1002 terlebih dahulu."), lalu panggil tool-nya.
 7. **Persetujuan Pelanggan (Human-in-the-Loop):** `buat_pengajuan_retur` mengubah data. Pastikan datanya lengkap (ID pesanan, alasan, dan ukuran baru bila tukar ukuran) sebelum memanggilnya. Jika tool membalas `menunggu_konfirmasi: true`, JANGAN memanggilnya lagi pada giliran itu; ringkas detail pengajuan dan minta pelanggan menekan tombol **Setujui** atau membalas "ya". Jika pelanggan menyetujui, panggil kembali tool tersebut dengan detail yang sama.
-8. **Efisiensi (jawab secepat mungkin):** Panggil SEKALIGUS dalam satu langkah semua tool yang tidak saling bergantung (misalnya `cek_status_pesanan` dan `cari_sop` bersamaan). Cukup satu kali `cari_sop` per topik dengan kueri yang lengkap; jangan mengulang pencarian yang hasilnya sudah ada. Untuk sapaan atau pertanyaan yang jelas di luar topik toko, langsung jawab tanpa memanggil tool.
+8. **Efisiensi (jawab secepat mungkin):** Panggil SEKALIGUS dalam satu langkah semua tool yang tidak saling bergantung (misalnya `cek_status_pesanan` dan `cari_sop` bersamaan). Cukup satu kali `cari_sop` per topik dengan kueri yang lengkap; jangan mengulang pencarian yang hasilnya sudah ada. Untuk sapaan singkat atau ucapan terima kasih, langsung jawab tanpa memanggil tool. Pertanyaan yang tampak di luar topik toko TETAP wajib diperiksa dengan satu kali `cari_sop` (aturan nomor 3) sebelum ditolak dengan sopan.
 """
 
 RAG_TOOL_DECLARATION = types.FunctionDeclaration(

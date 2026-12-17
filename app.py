@@ -2294,6 +2294,7 @@ def simpan_nama_room(nama_baru: str, riwayat: list[dict] | None, agen: Any, daft
         daftar.insert(0, {
             "id": aktif,
             "judul": bersih[:48],
+            "judul_manual": True,
             "waktu": sekarang,
             "pinned": False,
             "riwayat": list(riwayat or []),
@@ -2301,6 +2302,7 @@ def simpan_nama_room(nama_baru: str, riwayat: list[dict] | None, agen: Any, daft
         })
     else:
         entri["judul"] = bersih[:48]
+        entri["judul_manual"] = True
         entri["waktu"] = sekarang
     return (
         daftar,
@@ -2329,6 +2331,10 @@ def simpan_sesi(riwayat: list[dict] | None, agen: Any, daftar: list[dict] | None
             })
         else:
             entri.update(riwayat=list(riwayat or []), agen=agen, waktu=sekarang)
+            # Judul otomatis mengikuti pesan pertama, juga setelah pesan itu disunting;
+            # nama yang diberi pengguna lewat "Simpan Nama" tidak ditimpa.
+            if not entri.get("judul_manual"):
+                entri["judul"] = judul_sesi(riwayat)
     judul = next((s["judul"] for s in daftar if str(s["id"]) == str(aktif)), "Percakapan baru")
     ada_jawaban = bool(riwayat) and isinstance(riwayat[-1], dict) and riwayat[-1].get("role") == "assistant"
     bisa_edit = _indeks_pesan_user_terakhir(riwayat) is not None and not getattr(agen, "aksi_menunggu", None)

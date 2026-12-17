@@ -101,7 +101,7 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 | Index/DB belum ada (clone baru) | ChromaDB dan SQLite dibangun otomatis saat pertama dibutuhkan |
 | Konten HTML dari data atau dokumen | Semua teks di-*escape* sebelum dirender (kartu sitasi, kartu pesanan, slip, maskot) |
 
-**Pengujian otomatis:** `pytest` menjalankan **83 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 30 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
+**Pengujian otomatis:** `pytest` menjalankan **84 tes, seluruhnya lulus**, termasuk pada hasil *clone* bersih dari GitHub. Ada 30 tes khusus Milestone 5 di `tests/test_milestone5.py`. Tes ini menjalankan agen, server MCP, SQLite, dan ChromaDB yang **asli**, dengan Gemini disimulasikan agar tidak memakai kuota. Cakupannya:
 
 - streaming token bertahap dan percobaan ulang sebelum token pertama;
 - pengalihan otomatis ke mode non-streaming;
@@ -114,7 +114,7 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 - chip sitasi bernomor dan kartu rujukan SOP di dalam obrolan (penomoran konsisten, potongan ganda dibuang);
 - keamanan HTML pada kartu sitasi, kartu rujukan, kartu pesanan, dan maskot.
 
-**[ISI tangkapan layar hasil `pytest` — 83 passed]**
+**[ISI tangkapan layar hasil `pytest` — 84 passed]**
 
 **Hasil uji dengan Gemini asli:** **[ISI: jalankan skenario demo di Mode Demo, catat waktu token pertama dan total waktu tiap skenario. Ingat kuota gratis ±20 permintaan/hari/model dan satu pertanyaan memakai 2–4 permintaan.]**
 
@@ -135,7 +135,7 @@ Setiap tab browser memiliki instance `EduDeskAgent` sendiri yang disimpan di `gr
 |---|---|---|
 | Desain Interaksi Human-AI & UX (30%) | Elegan, estetis, responsif, intuitif bagi pengguna bisnis, prinsip *human agency* | Tema maroon yang konsisten (radius 12–16 px, bayangan lembut), tipografi berjenjang, Mode Pelanggan/Demo, layar *Mulai dari sini* dengan 8 skenario, maskot dan mikrokopi, tata letak responsif hingga ponsel; *human agency*: slip persetujuan, tombol Hentikan, sunting pesan, umpan balik 👍/👎, percakapan baru (Bagian 3) |
 | Kelengkapan Fitur Cerdas & Transparansi (40%) | Chat, streaming, sitasi grounding interaktif, accordion *thought trace*, status alat MCP, semuanya berfungsi | Chat multi-turn, streaming token, chip sitasi + kartu rujukan + panel sitasi, accordion jejak ReAct (status *pending*→*done* + durasi), status lima keadaan per alat MCP/RAG; semuanya diuji otomatis end-to-end (Bagian 4 & 6) |
-| Stabilitas Integrasi Ujung-ke-Ujung (30%) | Integrasi frontend–LLM–ChromaDB–MCP kokoh, tanpa lag, tanpa *unhandled exception* | Pemanasan database, ChromaDB, BM25, model embedding, dan MCP saat start; peralihan otomatis ke model cadangan, *retry*, *timeout*, dan fallback non-stream; jaring pengaman exception di setiap giliran; pemulihan memori saat gagal/dihentikan; 83 tes lulus (Bagian 6) |
+| Stabilitas Integrasi Ujung-ke-Ujung (30%) | Integrasi frontend–LLM–ChromaDB–MCP kokoh, tanpa lag, tanpa *unhandled exception* | Pemanasan database, ChromaDB, BM25, model embedding, dan MCP saat start; peralihan otomatis ke model cadangan, *retry*, *timeout*, dan fallback non-stream; jaring pengaman exception di setiap giliran; pemulihan memori saat gagal/dihentikan; 84 tes lulus (Bagian 6) |
 
 ## 8. Keterbatasan
 
