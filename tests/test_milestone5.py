@@ -215,10 +215,17 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     )
 
     semua = list(app.stream_chat("SM-1002 kekecilan, apa syarat tukar ukuran?", [], agen))
-    riwayat, teks, agen_out, sumber, alat, jejak, hitl, hitl_md, sesi, maskot, _ = semua[-1]
+    riwayat, teks, agen_out, sumber, alat, jejak, hitl, hitl_md, sesi, maskot, _, kirim, hentikan = semua[-1]
     # routing dikirim sekali di awal giliran (tidak diulang setiap token)
     rute = next(k[10] for k in semua if isinstance(k[10], str))
-    assert teks == "" and agen_out is agen
+    # Kolom input dikosongkan sekali saat pesan diambil; pembaruan stream sesudahnya tidak
+    # menyentuhnya, agar pesan berikutnya yang sedang diketik pelanggan tidak terhapus.
+    assert semua[0][1] == ""
+    assert all(k[1] == app.gr.update() for k in semua[1:])
+    assert teks == app.gr.update() and agen_out is agen
+    # Selama bekerja: Kirim nonaktif & Hentikan tampil; setelah selesai: sebaliknya
+    assert all(k[11]["interactive"] is False and k[12]["visible"] is True for k in semua[:-1])
+    assert kirim["interactive"] is True and hentikan["visible"] is False
     assert riwayat[0] == {"role": "user", "content": "SM-1002 kekecilan, apa syarat tukar ukuran?"}
     jejak_msg = riwayat[1]
     assert jejak_msg["metadata"]["status"] == "done" and "duration" in jejak_msg["metadata"]
@@ -244,7 +251,7 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert "buat_pengajuan_retur" in hitl_md and "SM-1002" in hitl_md
     assert _jumlah_retur(db_sementara) == 0
 
-    riwayat, _, _, _, alat, _, hitl, _, sesi, _, rute = _jalankan(app.setujui_aksi(riwayat, agen))
+    riwayat, _, _, _, alat, _, hitl, _, sesi, _, rute, *_ = _jalankan(app.setujui_aksi(riwayat, agen))
     assert rute == app.gr.update()  # persetujuan tidak menghitung ulang routing
     assert hitl["visible"] is False
     assert riwayat[-1]["content"] == "Pengajuan RET-1 berhasil dibuat."
@@ -590,3 +597,21 @@ def test_judul_room_mengikuti_pesan_yang_disunting_kecuali_nama_manual():
     daftar, aktif, *_ = app.simpan_nama_room("Room Demo Dosen", disunting, agen, daftar, aktif)
     daftar, aktif, *_ = app.simpan_sesi(awal, agen, daftar, aktif)
     assert daftar[0]["judul"] == "Room Demo Dosen"
+
+
+def test_hentikan_saat_tidak_ada_proses_tidak_menambah_pesan():
+    selesai = [
+        {"role": "user", "content": "Halo"},
+        {"role": "assistant", "content": "jejak", "metadata": {"title": "t", "status": "done"}},
+        {"role": "assistant", "content": "Halo juga!"},
+    ]
+    riwayat = selesai
+    for _ in range(5):  # diklik berkali-kali saat agen sedang diam
+        riwayat, maskot = app.tandai_dihentikan(riwayat)
+    assert riwayat == selesai
+    assert maskot == app.gr.update()
+
+    # Dihentikan tepat setelah pesan terkirim (belum ada balasan): tetap diberi keterangan, sekali saja
+    riwayat, _ = app.tandai_dihentikan([{"role": "user", "content": "Halo"}])
+    riwayat, _ = app.tandai_dihentikan(riwayat)
+    assert sum("dihentikan" in str(m["content"]) for m in riwayat) == 1

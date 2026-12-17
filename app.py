@@ -269,7 +269,10 @@ body, .gradio-container {{
     background: var(--latar) !important;
     font-family: var(--font-isi) !important;
 }}
-.gradio-container {{ max-width: 100% !important; padding: 12px !important; color: var(--teks); }}
+.gradio-container {{ max-width: 100% !important; padding: min(12px, 1.6vw) !important; color: var(--teks); }}
+/* Di layar sempit, jarak tepi halaman menyusut agar ruang obrolan tidak terjepit.
+   (Gradio memberi awalan pada selektor di dalam @media, jadi aturan ini sengaja di luar.) */
+.gradio-container > .main.fillable {{ padding-left: min(32px, 2.2vw) !important; padding-right: min(32px, 2.2vw) !important; }}
 footer {{ display: none !important; }}
 code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 
@@ -1296,6 +1299,211 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 .rj-isi p {{ margin: 6px 0 0; background: #fbf3d3; padding: 6px 9px; border-radius: 8px; }}
 .rj-item[open] summary {{ color: var(--maroon-tua); }}
 
+/* =====================================================================
+   Tampilan bersih ruang obrolan
+   Jawaban AI berupa teks polos di samping avatar, pesan pelanggan berupa
+   pil gelap, dan satu kolom input sederhana. Elemen pendukung (jejak ReAct,
+   rujukan SOP, kartu pesanan, saran) dibuat redup agar percakapan menonjol.
+   ===================================================================== */
+:root {{
+    --bersih-garis: #ebe7e9;
+    --bersih-isi: #f6f4f5;
+    --bersih-redup: #8b8389;
+    --bersih-pil: var(--maroon-tua);
+}}
+
+/* Permukaan chat: putih polos, tanpa kotak abu di dalam kotak */
+#chatbot, #chatbot .wrapper, #chatbot .bubble-wrap {{ background: #ffffff !important; }}
+#chatbot .bubble-wrap {{ padding: 8px 6px 4px !important; }}
+#chatbot .message-wrap {{ gap: 6px !important; }}
+#chatbot .message {{ animation: none !important; }}
+
+/* Nama pengirim di atas setiap giliran (seperti aplikasi pesan) */
+#chatbot .message-row {{ margin-top: 14px !important; }}
+#chatbot .bot-row .bot.message::before,
+#chatbot .user-row .user.message::before {{
+    display: block;
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--teks);
+    margin: 0 0 6px;
+    line-height: 1.2;
+}}
+#chatbot .bot-row .bot.message::before {{ content: "EduDesk AI"; }}
+#chatbot .user-row .user.message::before {{ content: "Anda"; text-align: right; }}
+
+/* Avatar bulat kecil */
+#chatbot .avatar-container {{
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    border: none !important;
+    border-radius: 50% !important;
+    overflow: hidden !important;
+    background: transparent !important;
+    padding: 0 !important;
+    align-self: flex-start !important;
+}}
+#chatbot .avatar-container img {{ width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 50%; padding: 0 !important; }}
+
+/* Jawaban AI: teks polos, tanpa gelembung */
+#chatbot .bot .message, #chatbot .message.bot {{
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    max-width: 760px;
+}}
+#chatbot .bot .message .prose, #chatbot .bot .message .md {{ color: #2a2326 !important; }}
+
+/* Pesan pelanggan: satu pil gelap */
+#chatbot .user .message, #chatbot .message.user {{
+    background: var(--bersih-pil) !important;
+    border: none !important;
+    border-radius: 20px !important;
+    box-shadow: none !important;
+    padding: 10px 16px !important;
+}}
+#chatbot .user.message {{ background: transparent !important; padding: 0 !important; }}
+
+/* Jejak penalaran ReAct: satu baris redup yang bisa dibuka */
+#chatbot div.message:has(> div > .thought-group),
+#chatbot .thought-group {{
+    background: transparent !important;
+    border: none !important;
+    border-left: 2px solid var(--bersih-garis) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 2px 0 2px 12px !important;
+}}
+#chatbot .thought-group * {{ font-size: .84rem !important; }}
+#chatbot .thought-group button, #chatbot .thought-group .title {{ color: var(--bersih-redup) !important; }}
+.catatan-tempel {{
+    background: var(--bersih-isi);
+    border: none;
+    border-radius: 10px;
+}}
+
+/* Kartu pesanan, rujukan SOP & slip persetujuan: garis tipis, tanpa bayangan */
+.order-card {{
+    background-color: #ffffff;
+    border: 1px solid var(--bersih-garis);
+    border-top: 1px solid var(--bersih-garis);
+    border-radius: 14px;
+    box-shadow: none;
+    padding-bottom: 16px;
+    margin-bottom: 6px;
+}}
+.order-card::after {{ display: none; }}
+.rujukan {{
+    border: 1px solid var(--bersih-garis);
+    border-left: 1px solid var(--bersih-garis);
+    border-radius: 14px;
+    box-shadow: none;
+}}
+.slip {{ border: 1px solid var(--bersih-garis); border-top: 3px solid var(--maroon); box-shadow: none; background: #ffffff; }}
+
+/* Tombol salin/suka/tidak suka: muncul saat diarahkan atau difokus */
+#chatbot .message-buttons {{ opacity: 0; transition: opacity .15s ease; }}
+#chatbot .message-row:hover + .message-buttons,
+#chatbot .message-buttons:hover,
+#chatbot .message-buttons:focus-within {{ opacity: 1; }}
+@media (hover: none) {{ #chatbot .message-buttons {{ opacity: .7; }} }}
+#chatbot .top-panel {{ opacity: .5; }}
+
+/* Pengumuman: satu baris tenang */
+.banner {{
+    background: var(--bersih-isi);
+    border: none;
+    border-left: none;
+    border-radius: 10px;
+    color: var(--redup);
+    padding: 7px 12px;
+    font-size: .8rem;
+}}
+.banner .tutup {{
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--bersih-redup) !important;
+    font-weight: 400 !important;
+    padding: 0 4px !important;
+    min-width: 0 !important;
+    line-height: 1 !important;
+}}
+.banner .tutup:hover {{ color: var(--maroon-tua) !important; }}
+
+/* Saran & edit: tombol teks ringan */
+.chip-btn {{
+    border: 1px solid var(--bersih-garis) !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    color: var(--teks) !important;
+    font-weight: 600 !important;
+    padding: 5px 12px !important;
+}}
+.chip-btn:hover {{ background: var(--bersih-isi) !important; border-color: #d9d2d6 !important; color: var(--teks) !important; }}
+#saran > * {{ flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }}
+#edit-open-btn {{
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: var(--bersih-redup) !important;
+    font-weight: 600 !important;
+    padding: 5px 8px !important;
+}}
+#edit-open-btn:hover {{ background: var(--bersih-isi) !important; color: var(--teks) !important; }}
+
+/* Ringkasan laporan: tautan kecil, tanpa kotak */
+#ringkasan-acc {{ border: none !important; background: transparent !important; overflow: hidden !important; }}
+#ringkasan-acc > .label-wrap, #ringkasan-acc button.label-wrap {{ font-size: .8rem !important; color: var(--bersih-redup) !important; padding: 4px 2px !important; }}
+
+/* Status maskot: teks redup tanpa gelembung */
+.maskot-wrap {{ gap: 8px; }}
+.maskot-wrap .maskot {{ width: 26px; animation: none; }}
+.maskot-bubble {{
+    background: transparent;
+    border: none;
+    border-left: none;
+    box-shadow: none;
+    padding: 0;
+    font-size: .78rem;
+    color: var(--bersih-redup);
+}}
+
+/* Satu kolom input sederhana */
+#composer, #edit-bar {{
+    border: 1px solid #e2dde0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+}}
+#composer:focus-within, #edit-bar:focus-within {{
+    border-color: var(--maroon) !important;
+    box-shadow: 0 0 0 3px rgba(104, 13, 41, .08) !important;
+}}
+#send-btn, #edit-save-btn {{
+    background: var(--bersih-pil) !important;
+    border: none !important;
+}}
+#send-btn:hover, #edit-save-btn:hover {{ background: var(--maroon) !important; transform: none; }}
+#stop-btn {{
+    background: transparent !important;
+    border: 1px solid #e2dde0 !important;
+    color: var(--redup) !important;
+}}
+#stop-btn:hover {{ background: var(--bersih-isi) !important; }}
+#edit-bar::before {{ background: var(--bersih-isi); color: var(--redup); }}
+.sesi-info, .sesi-info p {{ font-size: .72rem !important; color: #a59ca2 !important; }}
+
+/* Fokus keyboard tetap terlihat jelas */
+#chatbot button:focus-visible, .chip-btn:focus-visible, #edit-open-btn:focus-visible,
+#send-btn:focus-visible, #stop-btn:focus-visible {{ outline: 2px solid var(--maroon) !important; outline-offset: 2px; }}
+
+@media (prefers-reduced-motion: reduce) {{
+    .maskot, .hero .maskot {{ animation: none !important; }}
+}}
+
 @media (max-width: 1100px) {{
     #shell {{ flex-wrap: wrap !important; }}
     #sidebar, #inspector {{ flex: 1 1 100% !important; }}
@@ -1318,6 +1526,17 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     .hero-title {{ font-size: 1.5rem !important; }}
     .oc-grid {{ grid-template-columns: 1fr; }}
     .rj-skor .rj-bar {{ display: none; }}
+}}
+/* Ponsel: buang padding berlapis agar jawaban memakai hampir seluruh lebar layar */
+@media (max-width: 600px) {{
+    #shell > #main.column {{ padding: 10px 8px !important; }}
+    #isi {{ padding: 0 !important; }}
+    #chatbot .bubble-wrap {{ padding: 6px 0 4px !important; }}
+    #chatbot .message-row {{ margin: 12px 2px 8px !important; max-width: 100% !important; }}
+    #chatbot .avatar-container {{ width: 26px !important; height: 26px !important; min-width: 26px !important; }}
+    #chatbot .bot-row .avatar-container {{ margin: 0 8px 0 0 !important; }}
+    #chatbot .user-row .avatar-container {{ margin: 0 0 0 8px !important; }}
+    #chatbot .user-row .flex-wrap.role {{ max-width: 85% !important; }}
 }}
 """ + "\n" + "\n".join(
     f'.maskot[data-ekspresi="{e}"] .w-{e} {{ display: inline; }}' for e in _EKSPRESI
@@ -1921,7 +2140,13 @@ def _keluaran(
     rute=None,
     latensi_terakhir: float | None = None,
     jumlah_tool: int = 0,
+    bekerja: bool = False,
 ):
+    """Keluaran standar satu pembaruan obrolan.
+
+    `bekerja=True` selama agen memproses: tombol Kirim dinonaktifkan dan tombol Hentikan
+    ditampilkan. Diatur di dalam event yang sama dengan jawaban agar selalu sinkron.
+    """
     aksi = getattr(agen, "aksi_menunggu", None) if agen is not None else None
     return (
         riwayat,
@@ -1935,6 +2160,8 @@ def _keluaran(
         render_sesi(agen, latensi_terakhir=latensi_terakhir, jumlah_tool=jumlah_tool),
         maskot if maskot is not None else gr.update(),
         rute if rute is not None else gr.update(),
+        gr.update(interactive=not bekerja),
+        gr.update(visible=bekerja),
     )
 
 
@@ -2010,6 +2237,7 @@ def stream_chat(
         riwayat, agen, sumber, alat, [],
         maskot=render_maskot(ekspresi, mikro, aktif_proses=True),
         rute=rute_html,
+        bekerja=True,
     )
 
     def _set_jawaban(teks: str) -> None:
@@ -2155,9 +2383,13 @@ def stream_chat(
             sejak_yield = time.perf_counter()
             yield _keluaran(
                 riwayat, agen, sumber, alat, agen.last_trace,
+                # Kolom input sudah dikosongkan sekali di awal; jangan dikosongkan lagi di setiap
+                # potongan stream agar pesan yang sedang diketik pelanggan tidak terhapus.
+                teks_input=gr.update(),
                 maskot=render_maskot(ekspresi, mikro, aktif_proses=(tipe not in ("final", "error"))),
                 latensi_terakhir=round(time.perf_counter() - mulai, 2),
                 jumlah_tool=total_panggilan_tool,
+                bekerja=True,
             )
     except Exception as exc:  # pragma: no cover
         _set_jawaban(
@@ -2178,6 +2410,7 @@ def stream_chat(
     _perbarui_jejak(selesai=True)
     yield _keluaran(
         riwayat, agen, sumber, alat, agen.last_trace,
+        teks_input=gr.update(),
         maskot=render_maskot(ekspresi, mikro, aktif_proses=False),
         latensi_terakhir=round(time.perf_counter() - mulai, 2),
         jumlah_tool=total_panggilan_tool,
@@ -2198,10 +2431,18 @@ def batalkan_aksi(riwayat, agen):
 
 def tandai_dihentikan(riwayat: list[dict] | None):
     riwayat = list(riwayat or [])
+    ada_proses = False
     for i, pesan in enumerate(riwayat):
         meta = pesan.get("metadata") if isinstance(pesan, dict) else None
         if meta and meta.get("status") == "pending":
             riwayat[i] = {**pesan, "metadata": {**meta, "status": "done"}}
+            ada_proses = True
+    # Pesan pelanggan terakhir belum dibalas = agen baru saja mulai bekerja
+    if riwayat and isinstance(riwayat[-1], dict) and riwayat[-1].get("role") == "user":
+        ada_proses = True
+    if not ada_proses:
+        # Tidak ada yang sedang berjalan: jangan menambah pesan "dihentikan" berulang kali
+        return riwayat, gr.update()
     riwayat.append({"role": "assistant", "content": "_Proses dihentikan oleh pengguna. Silakan kirim pesan baru._"})
     return riwayat, render_maskot("siaga", "Proses dihentikan. Siap menerima perintah baru.", aktif_proses=False)
 
@@ -2552,7 +2793,10 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             feedback_options=["Like", "Dislike"],
                             buttons=["copy"],
                             autoscroll=True,
-                            avatar_images=(None, str(REPO_ROOT / "assets" / "avatar_agen.svg")),
+                            avatar_images=(
+                                str(REPO_ROOT / "assets" / "avatar_pelanggan.svg"),
+                                str(REPO_ROOT / "assets" / "avatar_agen.svg"),
+                            ),
                         )
                         with gr.Row(elem_id="saran", visible=False) as saran_row:
                             edit_open_btn = gr.Button("✎ Edit Pesan Terakhir", elem_id="edit-open-btn", size="sm", visible=False)
@@ -2605,8 +2849,8 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                             autofocus=True,
                             max_lines=4,
                         )
-                        stop_btn = gr.Button("Hentikan", elem_id="stop-btn", scale=0, min_width=0)
-                        send_btn = gr.Button("Kirim ➔", elem_id="send-btn", scale=0, min_width=0)
+                        stop_btn = gr.Button("Hentikan", elem_id="stop-btn", scale=0, min_width=0, visible=False)
+                        send_btn = gr.Button("Kirim", elem_id="send-btn", scale=0, min_width=0)
                     sesi_md = gr.Markdown(render_sesi(None), elem_classes=["sesi-info"])
 
             with gr.Column(scale=0, min_width=318, elem_id="inspector", visible=False) as panel_col:
@@ -2675,6 +2919,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         keluaran = [
             chatbot, msg_input, agent_state, sumber_html, alat_html, jejak_json,
             hitl_group, hitl_html, sesi_md, maskot_html, routing_html,
+            send_btn, stop_btn,
         ]
         tampilan = [hero_col, chat_col]
         keluaran_sesi = [
@@ -2719,12 +2964,18 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
         )
         e_setuju = setujui_btn.click(setujui_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
         e_batal = batal_btn.click(batalkan_aksi, [chatbot, agent_state], keluaran, trigger_mode="once")
+
+        # Kirim/Hentikan diatur oleh setiap pembaruan stream (lihat _keluaran). Bila proses
+        # dihentikan, pembaruan terakhir tidak pernah datang, jadi tombol dipulihkan di sini.
+        def _mode_siap():
+            return gr.update(interactive=True), gr.update(visible=False)
+
         for ev in (e_kirim, e_enter, e_edit, e_edit_enter, e_setuju, e_batal):
             ev.then(simpan_sesi, [chatbot, agent_state, daftar_sesi, sesi_aktif], keluaran_sesi, queue=False)
         stop_btn.click(
             tandai_dihentikan, [chatbot], [chatbot, maskot_html],
             cancels=[e_kirim, e_enter, e_edit, e_edit_enter, e_setuju, e_batal],
-        )
+        ).then(_mode_siap, None, [send_btn, stop_btn], queue=False)
 
         reset_btn.click(reset_sesi, None, keluaran).then(
             lambda daftar: (
