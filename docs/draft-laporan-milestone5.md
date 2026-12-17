@@ -4,7 +4,7 @@
 
 **Judul:** Purwarupa Antarmuka Web Interaktif EduDesk AI Berbasis Gradio & Integrasi Sistem
 **Kelompok:** 17 — Adithya Philip Jona Putra Silaban (12S24029), Immanuel Alexander Tambunan (12S24034), Mutiara Y.H. Sianturi (12S24045)
-**Repositori:** https://github.com/ImmanuelTambunan/ecommerce-cs-ai-agent
+**Repositori:** https://github.com/ImmanuelTambunan/edudesk-ai-sekolahmart
 **Video demo:** **[ISI tautan Google Drive / YouTube unlisted]**
 
 ---

@@ -7,7 +7,7 @@ tiap ukuran chunk, lalu mengukur seberapa sering dokumen yang benar muncul di
 urutan teratas. Hasilnya dipakai sebagai alasan di laporan Bagian 3.2.
 
 Jalankan dari folder utama repo:
-    uv run src/ecommerce_cs_ai_agent/eksperimen_chunk.py
+    uv run src/edudesk_ai_sekolahmart/eksperimen_chunk.py
 """
 
 from pathlib import Path
@@ -16,7 +16,7 @@ import chromadb
 from sentence_transformers import SentenceTransformer
 
 try:
-    from ecommerce_cs_ai_agent.chunking import chunk_text_word_aware
+    from edudesk_ai_sekolahmart.chunking import chunk_text_word_aware
 except ImportError:  # dijalankan langsung sebagai skrip
     from chunking import chunk_text_word_aware
 

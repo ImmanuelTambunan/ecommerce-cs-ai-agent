@@ -20,7 +20,7 @@ import pathlib
 from typing import Any, Dict, List, Optional
 
 try:
-    from ecommerce_cs_ai_agent.query_processing import (
+    from edudesk_ai_sekolahmart.query_processing import (
         STOPWORDS,
         build_corpus_vocabulary,
         normalize_query,
@@ -75,7 +75,7 @@ def _load_chroma_collection():
         nama_koleksi = {getattr(c, "name", c) for c in client.list_collections()}
         if COLLECTION_NAME not in nama_koleksi:
             try:
-                from ecommerce_cs_ai_agent.knowledge_base import build_vector_store
+                from edudesk_ai_sekolahmart.knowledge_base import build_vector_store
             except ImportError:
                 from knowledge_base import build_vector_store
             print(f"[INFO] Koleksi '{COLLECTION_NAME}' belum ada, membangun index di {CHROMA_DB_DIR} ...")
@@ -266,7 +266,7 @@ if __name__ == "__main__":
     import sys
 
     if len(sys.argv) < 2:
-        print('Usage: uv run src/ecommerce_cs_ai_agent/search_engine.py "query anda"')
+        print('Usage: uv run src/edudesk_ai_sekolahmart/search_engine.py "query anda"')
         sys.exit(1)
 
     query = " ".join(sys.argv[1:])

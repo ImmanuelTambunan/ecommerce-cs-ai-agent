@@ -26,8 +26,8 @@ from typing import Any
 import gradio as gr
 from dotenv import load_dotenv
 
-from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
-from ecommerce_cs_ai_agent.routing import HasilRouting, rutekan_pesan
+from edudesk_ai_sekolahmart.agent_core import DEFAULT_MODEL, EduDeskAgent
+from edudesk_ai_sekolahmart.routing import HasilRouting, rutekan_pesan
 
 load_dotenv(override=True)
 
@@ -1298,9 +1298,9 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 
 
 def siapkan_sistem() -> dict[str, tuple[bool, str]]:
-    from ecommerce_cs_ai_agent import mcp_server, search_engine
-    from ecommerce_cs_ai_agent.agent_core import _run_async
-    from ecommerce_cs_ai_agent.init_db import init_database
+    from edudesk_ai_sekolahmart import mcp_server, search_engine
+    from edudesk_ai_sekolahmart.agent_core import _run_async
+    from edudesk_ai_sekolahmart.init_db import init_database
     from fastmcp import Client as FastMCPClient
 
     status: dict[str, tuple[bool, str]] = {}
@@ -1492,7 +1492,7 @@ def render_routing(hasil: HasilRouting | None) -> str:
             '<span class="rute-info">Kanal L1/L2/L3 dipilih CSP Solver (Milestone 2) dan jalurnya dihitung '
             "Uniform Cost Search (Milestone 1) setiap pesan dikirim.</span></div>"
         )
-    from ecommerce_cs_ai_agent.search import graph as graf
+    from edudesk_ai_sekolahmart.search import graph as graf
 
     y = 40
     tepi_aktif = set(zip(hasil.jalur, hasil.jalur[1:]))
@@ -1611,7 +1611,7 @@ def hitung_saran(agen: Any) -> list[tuple[str, str]]:
 
 
 def daftar_dokumen_sop(filter_teks: str = "") -> list[tuple[str, str, str]]:
-    from ecommerce_cs_ai_agent import knowledge_base as kb
+    from edudesk_ai_sekolahmart import knowledge_base as kb
 
     q = (filter_teks or "").strip().lower()
     hasil = []
@@ -1873,7 +1873,7 @@ def _buat_agen(model_override: str | None = None, wajib_konfirmasi: bool = True)
     try:
         model_bersih = (model_override or "").strip() or None
         if model_bersih:
-            agen = EduDeskAgent(model=model_bersih, verbose=False, wajib_konfirmasi=wajib_konfirmasi)
+            agen = EduDeskAgent(model_name=model_bersih, verbose=False, wajib_konfirmasi=wajib_konfirmasi)
         else:
             agen = EduDeskAgent(verbose=False, wajib_konfirmasi=wajib_konfirmasi)
         return agen, None
@@ -2020,6 +2020,17 @@ def stream_chat(
                     "label": "Fallback Streaming",
                     "isi": _md_kode(f"Streaming gagal (`{ev.get('kode')}`), beralih ke mode standar."),
                 })
+            elif tipe == "retry" and ev["jenis"] == "ganti_model":
+                alasan = "lambat merespons" if ev.get("alasan") == "lambat" else f"gangguan `{ev.get('kode')}`"
+                langkah.append({
+                    "jenis": "retry",
+                    "label": "Ganti Model",
+                    "isi": _md_kode(
+                        f"`{ev.get('dari')}` {alasan}, beralih ke `{ev.get('ke')}` "
+                        f"(percobaan ke-{ev['percobaan'] + 1})."
+                    ),
+                })
+                ekspresi, mikro = "berpikir", "Beralih ke model cadangan yang lebih cepat…"
             elif tipe == "retry":
                 langkah.append({
                     "jenis": "retry",
@@ -2377,7 +2388,7 @@ def ganti_mode(mode: str):
 
 
 def reset_db_simulasi():
-    from ecommerce_cs_ai_agent.init_db import init_database
+    from edudesk_ai_sekolahmart.init_db import init_database
 
     init_database()
     gr.Info("Database simulasi SQLite berhasil direset ke kondisi awal.")

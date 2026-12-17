@@ -9,8 +9,8 @@ Unit test untuk memvalidasi:
 5. Presisi Penolakan Kueri Out-of-Domain (OOD Filtering, jauh maupun dekat).
 """
 
-from ecommerce_cs_ai_agent.knowledge_base import _read_documents
-from ecommerce_cs_ai_agent.search_engine import (
+from edudesk_ai_sekolahmart.knowledge_base import _read_documents
+from edudesk_ai_sekolahmart.search_engine import (
     _load_chroma_collection,
     embed_query,
     search,

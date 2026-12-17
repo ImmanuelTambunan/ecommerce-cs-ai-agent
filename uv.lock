@@ -1080,7 +1080,7 @@ wheels = [
 ]
 
 [[package]]
-name = "ecommerce-cs-ai-agent"
+name = "edudesk-ai-sekolahmart"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

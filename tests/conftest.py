@@ -18,7 +18,7 @@ index secara otomatis dari `data/corpus/`, sehingga:
 
 import pytest
 
-from ecommerce_cs_ai_agent import search_engine
+from edudesk_ai_sekolahmart import search_engine
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -30,3 +30,13 @@ def chroma_db_sementara(tmp_path_factory):
     yield folder
     search_engine.reset_cache()
     mp.undo()
+
+
+@pytest.fixture(autouse=True)
+def status_model_bersih():
+    """Penanda 'model utama sedang lambat' bersifat global; jangan bocor antar-tes."""
+    from edudesk_ai_sekolahmart import agent_core
+
+    agent_core.reset_status_model()
+    yield
+    agent_core.reset_status_model()

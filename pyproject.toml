@@ -1,5 +1,5 @@
 [project]
-name = "ecommerce-cs-ai-agent"
+name = "edudesk-ai-sekolahmart"
 version = "0.1.0"
 description = "EduDesk AI — AI Copilot untuk otomasi layanan pelanggan ritel daring perlengkapan sekolah (SekolahMart) berbasis UCS, CSP, dan Hybrid Vector Search."
 readme = "README.md"
@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ecommerce-cs-ai-agent = "ecommerce_cs_ai_agent:main"
+edudesk-ai-sekolahmart = "edudesk_ai_sekolahmart:main"
 
 [tool.pytest.ini_options]
 # Agar `pytest` tetap bisa mengimpor paket meski paket belum ter-install (mis. dijalankan tanpa uv)

@@ -11,7 +11,7 @@ from pathlib import Path
 from fastmcp import FastMCP
 
 try:
-    from ecommerce_cs_ai_agent.init_db import init_database
+    from edudesk_ai_sekolahmart.init_db import init_database
 except ImportError:
     from init_db import init_database
 

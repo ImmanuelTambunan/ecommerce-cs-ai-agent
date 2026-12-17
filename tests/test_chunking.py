@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ecommerce_cs_ai_agent.chunking import chunk_text_word_aware
+from edudesk_ai_sekolahmart.chunking import chunk_text_word_aware
 
 CONTOH = (
     "SYARAT PENGAJUAN REFUND. Pelanggan dapat mengajukan refund maksimal 7 hari "

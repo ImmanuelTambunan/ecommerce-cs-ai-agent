@@ -8,16 +8,16 @@ import pytest
 from fastmcp import Client as FastMCPClient
 from google.genai import types
 
-from ecommerce_cs_ai_agent import mcp_server
-from ecommerce_cs_ai_agent.agent_core import DEFAULT_MODEL, EduDeskAgent
-from ecommerce_cs_ai_agent.init_db import init_database
-from ecommerce_cs_ai_agent.mcp_server import (
+from edudesk_ai_sekolahmart import mcp_server
+from edudesk_ai_sekolahmart.agent_core import DEFAULT_MODEL, EduDeskAgent
+from edudesk_ai_sekolahmart.init_db import init_database
+from edudesk_ai_sekolahmart.mcp_server import (
     buat_pengajuan_retur,
     cek_status_pesanan,
     cek_stok,
     mcp as store_mcp_server,
 )
-from ecommerce_cs_ai_agent.rag_tool import SIMILARITY_THRESHOLD, cari_sop
+from edudesk_ai_sekolahmart.rag_tool import SIMILARITY_THRESHOLD, cari_sop
 
 
 TANGGAL_UJI = date(2026, 12, 10)
@@ -268,7 +268,7 @@ def test_react_agent_berhenti_aman_pada_batas_iterasi():
 # ---------------------------------------------------------------------------
 from google.genai import errors as genai_errors
 
-from ecommerce_cs_ai_agent.agent_core import _klasifikasi_error_api
+from edudesk_ai_sekolahmart.agent_core import _klasifikasi_error_api
 
 
 def _galat_gemini(kode: int, status: str, pesan: str = "galat simulasi"):
@@ -291,9 +291,9 @@ class _ModelsDenganGalat:
         return self._respons.pop(0)
 
 
-def _agen_dengan_galat(galat, respons=None):
+def _agen_dengan_galat(galat, respons=None, **kw):
     models = _ModelsDenganGalat(galat, respons)
-    agen = EduDeskAgent(client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0))
+    agen = EduDeskAgent(client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0), **kw)
     return agen, models
 
 
@@ -355,7 +355,95 @@ def test_klasifikasi_jenis_galat_gemini():
 def test_timeout_tidak_dicoba_ulang_dan_pesannya_jelas():
     import httpx
 
-    agen, models = _agen_dengan_galat([httpx.ReadTimeout("The read operation timed out")])
+    agen, models = _agen_dengan_galat([httpx.ReadTimeout("The read operation timed out")], model_cadangan=None)
     jawaban = agen.ask("Halo")
     assert models.jumlah_panggilan == 1
     assert "tidak merespons dalam 60 detik" in jawaban
+
+
+# ---------------------------------------------------------------------------
+# Peralihan otomatis ke model cadangan saat model utama lambat/sibuk
+# ---------------------------------------------------------------------------
+class _ModelsPerModel:
+    """Perilaku per nama model: Exception dilempar, 'lambat' = tidur, selain itu respons teks."""
+
+    def __init__(self, perilaku):
+        self.perilaku = perilaku
+        self.dipanggil: list[str] = []
+
+    def generate_content(self, model, contents, config):
+        import time as _time
+
+        self.dipanggil.append(model)
+        aksi = self.perilaku[model]
+        if isinstance(aksi, Exception):
+            raise aksi
+        if aksi == "lambat":
+            _time.sleep(1.0)
+            return _resp_text("jawaban terlambat dari model utama")
+        return _resp_text(aksi)
+
+
+def _agen_dua_model(perilaku, **kw):
+    models = _ModelsPerModel(perilaku)
+    agen = EduDeskAgent(
+        client=SimpleNamespace(models=models), verbose=False, retry_delays=(0, 0),
+        model_name="utama", model_cadangan="cadangan", **kw,
+    )
+    return agen, models
+
+
+def test_model_sibuk_langsung_beralih_ke_cadangan_tanpa_jeda():
+    sibuk = _galat_gemini(503, "UNAVAILABLE", "high demand")
+    agen, models = _agen_dua_model({"utama": sibuk, "cadangan": "Halo dari cadangan"})
+    agen.retry_delays = (60, 60)  # jeda retry tidak boleh dipakai saat beralih model
+
+    events = list(agen.ask_stream("Halo", stream=False))
+
+    assert models.dipanggil == ["utama", "cadangan"]
+    ganti = next(e for e in events if e["tipe"] == "retry")
+    assert ganti["jenis"] == "ganti_model" and ganti["dari"] == "utama" and ganti["ke"] == "cadangan"
+    assert events[-1] == {"tipe": "final", "teks": "Halo dari cadangan"}
+    assert agen.last_trace[-1]["model"] == "cadangan"
+
+    # Pesan berikutnya langsung memakai cadangan (model utama sedang dalam masa pemulihan)
+    assert agen.ask("Lagi") == "Halo dari cadangan"
+    assert models.dipanggil == ["utama", "cadangan", "cadangan"]
+
+
+def test_model_utama_lambat_dialihkan_setelah_batas_respons_pertama():
+    import time as _time
+
+    agen, models = _agen_dua_model(
+        {"utama": "lambat", "cadangan": "Jawaban cepat"}, batas_respons_pertama=0.2
+    )
+    mulai = _time.perf_counter()
+    jawaban = agen.ask("Halo")
+
+    assert jawaban == "Jawaban cepat"
+    assert _time.perf_counter() - mulai < 0.9  # tidak menunggu model utama selesai (1 detik)
+    assert models.dipanggil == ["utama", "cadangan"]
+    assert agen.last_trace[-1]["model"] == "cadangan"
+
+
+def test_model_utama_sehat_tetap_dipakai():
+    agen, models = _agen_dua_model({"utama": "Halo dari utama", "cadangan": "x"})
+    assert agen.ask("Halo") == "Halo dari utama"
+    assert models.dipanggil == ["utama"]
+    assert agen.last_trace[-1]["model"] == "utama"
+
+
+def test_galat_permanen_tidak_memicu_peralihan_model():
+    tidak_ada = _galat_gemini(404, "NOT_FOUND", "models/utama is not found")
+    agen, models = _agen_dua_model({"utama": tidak_ada, "cadangan": "x"})
+    jawaban = agen.ask("Halo")
+    assert models.dipanggil == ["utama"]
+    assert "GEMINI_MODEL" in jawaban
+
+
+def test_model_cadangan_sama_dengan_utama_dianggap_tidak_ada():
+    agen = EduDeskAgent(
+        client=SimpleNamespace(models=_ModelsPerModel({})), verbose=False,
+        model_name="m", model_cadangan="m",
+    )
+    assert agen.model_cadangan is None

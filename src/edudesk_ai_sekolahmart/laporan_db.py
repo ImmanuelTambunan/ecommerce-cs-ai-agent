@@ -6,7 +6,7 @@ jumlah chunk per dokumen. Semua dalam bentuk tabel yang bisa langsung disalin ke
 laporan Bagian 2.1, 3.3, dan 4.3/4.4. Tidak memakai model, jadi cepat.
 
 Jalankan dari folder utama repo:
-    uv run src/ecommerce_cs_ai_agent/laporan_db.py
+    uv run src/edudesk_ai_sekolahmart/laporan_db.py
 """
 
 from collections import Counter

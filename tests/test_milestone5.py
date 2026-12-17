@@ -13,9 +13,9 @@ import pytest
 from google.genai import errors as genai_errors
 from google.genai import types
 
-from ecommerce_cs_ai_agent import mcp_server
-from ecommerce_cs_ai_agent.agent_core import EduDeskAgent
-from ecommerce_cs_ai_agent.init_db import init_database
+from edudesk_ai_sekolahmart import mcp_server
+from edudesk_ai_sekolahmart.agent_core import EduDeskAgent
+from edudesk_ai_sekolahmart.init_db import init_database
 
 APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 _spec = importlib.util.spec_from_file_location("edudesk_app", APP_PATH)
@@ -233,7 +233,7 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert "sop_tukar_ukuran.txt" in sumber and "src-card" in sumber
     assert "cek_status_pesanan" in alat and "Sukses" in alat
     assert len(jejak) == 3 and hitl["visible"] is False
-    assert "1 giliran pelanggan" in sesi
+    assert "1 giliran tersimpan" in sesi
     assert 'data-ekspresi="senang"' in maskot  # maskot ikut berubah ekspresi
     assert "Jalur: L2 Transaksi" in rute  # routing CSP/UCS Milestone 1-2
 
@@ -249,11 +249,11 @@ def test_dashboard_multi_turn_streaming_sitasi_dan_persetujuan(db_sementara):
     assert hitl["visible"] is False
     assert riwayat[-1]["content"] == "Pengajuan RET-1 berhasil dibuat."
     assert _jumlah_retur(db_sementara) == 1
-    assert "3 giliran pelanggan" in sesi  # memori multi-turn terjaga
+    assert "3 giliran tersimpan" in sesi  # memori multi-turn terjaga
 
 
 def test_dashboard_tanpa_api_key_tidak_crash(monkeypatch):
-    monkeypatch.setattr(app, "_buat_agen", lambda: (None, "⚠️ GEMINI_API_KEY belum ditemukan."))
+    monkeypatch.setattr(app, "_buat_agen", lambda **_: (None, "⚠️ GEMINI_API_KEY belum ditemukan."))
     riwayat, *_ = _jalankan(app.stream_chat("Halo", [], None))
     assert riwayat[-1]["role"] == "assistant" and "GEMINI_API_KEY" in riwayat[-1]["content"]
 
@@ -394,7 +394,7 @@ def test_daftar_dokumen_sop_untuk_tab_sop():
 
 
 def test_routing_csp_ucs_milestone_1_2():
-    from ecommerce_cs_ai_agent.routing import rutekan_pesan
+    from edudesk_ai_sekolahmart.routing import rutekan_pesan
 
     cek = rutekan_pesan("Halo, tolong cek status pesanan SM-1002 saya.")
     assert cek.level == "L2" and cek.label == "Transaksi"

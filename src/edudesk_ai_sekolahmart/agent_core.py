@@ -9,7 +9,9 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import queue
 import re
+import threading
 import time
 from typing import Any
 
@@ -33,6 +35,80 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
 # Batas waktu satu permintaan ke Gemini agar UI tidak menggantung tanpa kepastian.
 REQUEST_TIMEOUT_MS = 60_000
 
+# Model cadangan (lebih ringan) bila model utama sedang padat di server Gemini.
+# Isi GEMINI_FALLBACK_MODEL kosong di .env untuk mematikan peralihan otomatis.
+DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+# Bila model utama belum mengirim respons pertama dalam batas ini (detik), agen tidak
+# menunggu sampai REQUEST_TIMEOUT_MS habis, tetapi langsung beralih ke model cadangan.
+BATAS_RESPONS_PERTAMA_DETIK = 15.0
+# Lama (detik) model utama dilewati setelah terdeteksi lambat/sibuk, agar langkah dan
+# pesan berikutnya tidak membayar waktu tunggu yang sama berulang kali.
+JEDA_PEMULIHAN_MODEL_DETIK = 300.0
+# Jenis gangguan model utama yang memicu peralihan langsung ke model cadangan.
+JENIS_ERROR_GANTI_MODEL = {"server_sibuk", "kuota", "timeout", "lambat"}
+
+# Model yang sedang dianggap bermasalah -> waktu (time.monotonic) sampai boleh dipakai lagi.
+# Dibagi seluruh sesi karena semua sesi memakai server Gemini yang sama.
+_MODEL_BERMASALAH: dict[str, float] = {}
+
+
+def reset_status_model() -> None:
+    """Melupakan semua model yang ditandai bermasalah (dipakai pengujian)."""
+    _MODEL_BERMASALAH.clear()
+
+
+def _model_sedang_bermasalah(model: str) -> bool:
+    sampai = _MODEL_BERMASALAH.get(model)
+    if sampai is None:
+        return False
+    if time.monotonic() >= sampai:
+        _MODEL_BERMASALAH.pop(model, None)
+        return False
+    return True
+
+
+class ResponsLambat(Exception):
+    """Model tidak mengirim respons pertama dalam BATAS_RESPONS_PERTAMA_DETIK."""
+
+
+def _iterasi_dengan_batas(panggil: Any, batas_detik: float | None):
+    """Menjalankan `panggil()` (menghasilkan iterable respons) dan meneruskan setiap item.
+
+    Bila `batas_detik` diisi, pemanggilan dijalankan di thread terpisah dan `ResponsLambat`
+    dilempar ketika item pertama tidak datang dalam batas tersebut. Thread yang ditinggalkan
+    selesai sendiri (dibatasi REQUEST_TIMEOUT_MS) dan hasilnya diabaikan.
+    """
+    if batas_detik is None:
+        yield from panggil()
+        return
+
+    antrean: queue.Queue = queue.Queue()
+
+    def _pekerja() -> None:
+        try:
+            for item in panggil():
+                antrean.put(("item", item))
+            antrean.put(("selesai", None))
+        except BaseException as exc:  # diteruskan ke pemanggil
+            antrean.put(("galat", exc))
+
+    threading.Thread(target=_pekerja, daemon=True, name="gemini-call").start()
+    pertama = True
+    while True:
+        try:
+            jenis, nilai = antrean.get(timeout=batas_detik if pertama else None)
+        except queue.Empty:
+            raise ResponsLambat(
+                f"Tidak ada respons pertama dalam {batas_detik:g} detik."
+            ) from None
+        pertama = False
+        if jenis == "item":
+            yield nilai
+        elif jenis == "galat":
+            raise nilai
+        else:
+            return
+
 # Pesan untuk pengguna per jenis gangguan. {percobaan} dan {model} diisi saat runtime.
 PESAN_ERROR_API = {
     "server_sibuk": (
@@ -51,6 +127,10 @@ PESAN_ERROR_API = {
     ),
     "timeout": (
         "Maaf, server AI (Google Gemini) tidak merespons dalam {batas} detik, kemungkinan sedang padat. "
+        "Silakan coba lagi dalam beberapa saat."
+    ),
+    "lambat": (
+        "Maaf, server AI (Google Gemini) sedang lambat merespons. "
         "Silakan coba lagi dalam beberapa saat."
     ),
     "api_key": (
@@ -232,6 +312,8 @@ class EduDeskAgent:
         mcp_transport: Any | None = None,
         retry_delays: tuple[float, ...] = RETRY_DELAYS,
         wajib_konfirmasi: bool = False,
+        model_cadangan: str | None = "",
+        batas_respons_pertama: float | None = None,
     ) -> None:
         if client is None:
             api_key = os.getenv("GEMINI_API_KEY")
@@ -247,6 +329,21 @@ class EduDeskAgent:
             self.client = client
 
         self.model_name = model_name or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+        # model_cadangan: "" = ambil dari GEMINI_FALLBACK_MODEL (default flash-lite), None = mati
+        if model_cadangan == "":
+            model_cadangan = os.getenv("GEMINI_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL)
+        model_cadangan = (model_cadangan or "").strip() or None
+        self.model_cadangan = model_cadangan if model_cadangan != self.model_name else None
+        # batas_respons_pertama: None = ambil dari GEMINI_FIRST_RESPONSE_TIMEOUT (default 15), 0 = mati
+        if batas_respons_pertama is None:
+            try:
+                batas_respons_pertama = float(
+                    os.getenv("GEMINI_FIRST_RESPONSE_TIMEOUT", BATAS_RESPONS_PERTAMA_DETIK)
+                )
+            except ValueError:
+                batas_respons_pertama = BATAS_RESPONS_PERTAMA_DETIK
+        self.batas_respons_pertama = batas_respons_pertama if batas_respons_pertama > 0 else None
+        self.model_terakhir = self.model_name  # model yang menjawab langkah terakhir
         self.retry_delays = tuple(retry_delays)
         self.max_iterations = max_iterations
         self.verbose = verbose
@@ -322,6 +419,16 @@ class EduDeskAgent:
                 "error": f"Terjadi kesalahan saat menjalankan '{tool_name}': {exc}",
             }
 
+    def _cadangan_untuk(self, model: str) -> str | None:
+        """Model cadangan bila `model` adalah model utama dan cadangan tersedia."""
+        return self.model_cadangan if model == self.model_name else None
+
+    def _model_aktif(self) -> str:
+        """Model utama, kecuali sedang ditandai lambat/sibuk dan model cadangan tersedia."""
+        if self.model_cadangan and _model_sedang_bermasalah(self.model_name):
+            return self.model_cadangan
+        return self.model_name
+
     def _generate_dengan_retry(self, config: types.GenerateContentConfig, langkah: int, stream: bool):
         """Generator: memanggil Gemini dan mengembalikan (via `return`) daftar part respons.
 
@@ -329,6 +436,10 @@ class EduDeskAgent:
           ke UI per potongan token (event "token") saat itu juga.
         - Gangguan sementara (503/429/timeout) dicoba ulang otomatis selama belum ada
           token yang terkirim (event "retry"); galat permanen langsung dilempar.
+        - Bila model utama sibuk, kehabisan kuota, timeout, atau belum merespons dalam
+          `batas_respons_pertama` detik, agen langsung beralih ke model cadangan
+          (event "retry" berjenis "ganti_model") tanpa jeda, lalu melewati model utama
+          selama JEDA_PEMULIHAN_MODEL_DETIK.
         """
         models = self.client.models
         pakai_stream = stream and hasattr(models, "generate_content_stream")
@@ -336,25 +447,39 @@ class EduDeskAgent:
         while True:
             percobaan += 1
             sudah_ada_output = False
+            model = self._model_aktif()
+            # Batas respons pertama hanya berlaku bila masih ada model cadangan untuk beralih
+            batas = self.batas_respons_pertama if self._cadangan_untuk(model) else None
+            konten = list(self.history)  # salinan: thread yang ditinggalkan tidak ikut terpengaruh
+            if pakai_stream:
+                def panggil(model=model, konten=konten):
+                    return models.generate_content_stream(model=model, contents=konten, config=config)
+            else:
+                def panggil(model=model, konten=konten):
+                    return [models.generate_content(model=model, contents=konten, config=config)]
             try:
-                if not pakai_stream:
-                    respons = models.generate_content(
-                        model=self.model_name, contents=self.history, config=config
-                    )
-                    return _ambil_parts(respons)
-
                 parts: list[Any] = []
-                for potongan in models.generate_content_stream(
-                    model=self.model_name, contents=self.history, config=config
-                ):
-                    for part in _ambil_parts(potongan):
+                for respons in _iterasi_dengan_batas(panggil, batas):
+                    for part in _ambil_parts(respons):
                         parts.append(part)
-                        if _adalah_teks_jawaban(part):
+                        if pakai_stream and _adalah_teks_jawaban(part):
                             sudah_ada_output = True
                             yield {"tipe": "token", "step": langkah, "teks": part.text}
+                self.model_terakhir = model
                 return parts
             except Exception as exc:
-                jenis = _klasifikasi_error_api(exc)
+                jenis = "lambat" if isinstance(exc, ResponsLambat) else _klasifikasi_error_api(exc)
+                cadangan = self._cadangan_untuk(model)
+                if cadangan and jenis in JENIS_ERROR_GANTI_MODEL and not sudah_ada_output:
+                    _MODEL_BERMASALAH[model] = time.monotonic() + JEDA_PEMULIHAN_MODEL_DETIK
+                    if self.verbose:
+                        print(f"[Retry #{langkah}] Model {model} {jenis}; beralih ke {cadangan}.")
+                    yield {
+                        "tipe": "retry", "step": langkah, "percobaan": percobaan,
+                        "jenis": "ganti_model", "alasan": jenis, "dari": model, "ke": cadangan,
+                        "kode": getattr(exc, "code", None) or jenis, "jeda": 0,
+                    }
+                    continue
                 if pakai_stream and jenis == "lainnya" and not sudah_ada_output:
                     # Pengaman: galat tak terduga khusus mode stream -> ulangi sekali tanpa streaming
                     if self.verbose:
@@ -516,7 +641,7 @@ class EduDeskAgent:
                         "tipe": "error",
                         "teks": PESAN_ERROR_API[gagal.jenis].format(
                             percobaan=gagal.percobaan,
-                            model=self.model_name,
+                            model=self._model_aktif(),
                             batas=REQUEST_TIMEOUT_MS // 1000,
                         ),
                         "info": info,
@@ -567,6 +692,7 @@ class EduDeskAgent:
                             "observations": [],
                             "final_answer": final_text,
                             "durasi_model": round(durasi_model, 2),
+                            "model": self.model_terakhir,
                         }
                     )
                     if teks_thought:
@@ -647,6 +773,7 @@ class EduDeskAgent:
                         "actions": step_actions,
                         "observations": step_observations,
                         "durasi_model": round(durasi_model, 2),
+                        "model": self.model_terakhir,
                     }
                 )
                 self.history.append(types.Content(role="user", parts=observation_parts))

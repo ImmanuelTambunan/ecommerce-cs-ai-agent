@@ -17,9 +17,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from ecommerce_cs_ai_agent.search import graph as GRAF_PENANGANAN
-from ecommerce_cs_ai_agent.search import uniform_cost_search
-from ecommerce_cs_ai_agent.solver import Ticket, TicketRoutingCSP
+from edudesk_ai_sekolahmart.search import graph as GRAF_PENANGANAN
+from edudesk_ai_sekolahmart.search import uniform_cost_search
+from edudesk_ai_sekolahmart.solver import Ticket, TicketRoutingCSP
 
 # kategori -> (prioritas CSP, transaksional?, kata kunci)
 KATEGORI_PESAN: dict[str, tuple[int, bool, tuple[str, ...]]] = {

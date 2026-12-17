@@ -13,7 +13,7 @@ Normalisasi Kueri) untuk mengevaluasi:
 from typing import List, Dict, Any
 
 try:
-    from ecommerce_cs_ai_agent.search_engine import search
+    from edudesk_ai_sekolahmart.search_engine import search
 except ImportError:
     from search_engine import search
 

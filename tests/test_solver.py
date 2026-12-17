@@ -6,7 +6,7 @@ Kelompok: 17
 
 import sys
 import os
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "ecommerce_cs_ai_agent"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "edudesk_ai_sekolahmart"))
 
 from solver import Ticket, TicketRoutingCSP
 

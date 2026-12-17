@@ -10,7 +10,7 @@ mengevaluasi beberapa nilai threshold untuk menentukan batas OOD optimal.
 from pathlib import Path
 
 try:
-    from ecommerce_cs_ai_agent.search_engine import _load_chroma_collection, search
+    from edudesk_ai_sekolahmart.search_engine import _load_chroma_collection, search
 except ImportError:
     from search_engine import _load_chroma_collection, search
 

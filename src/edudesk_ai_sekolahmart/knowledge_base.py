@@ -19,7 +19,7 @@ from typing import List, Tuple
 
 # Impor pemotong teks berbasis kata utuh
 try:
-    from ecommerce_cs_ai_agent.chunking import chunk_text_word_aware
+    from edudesk_ai_sekolahmart.chunking import chunk_text_word_aware
 except ImportError:
     from chunking import chunk_text_word_aware
 

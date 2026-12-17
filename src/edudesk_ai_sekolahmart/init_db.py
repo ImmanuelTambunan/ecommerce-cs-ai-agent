@@ -3,7 +3,7 @@ init_db.py - Membuat database SQLite simulasi untuk toko SekolahMart (EduDesk AI
 Berisi tabel pesanan, stok produk, dan pengajuan retur untuk Milestone 4.
 
 Jalankan (sekaligus untuk mereset data simulasi):
-    uv run python -m ecommerce_cs_ai_agent.init_db
+    uv run python -m edudesk_ai_sekolahmart.init_db
 
 Catatan desain data simulasi:
 - Data bersifat SINTETIS (bukan data pelanggan nyata) karena tidak ada akses ke

@@ -103,7 +103,7 @@ flowchart TD
 │   ├── Grup17_Tugas01.pdf              # Dokumentasi Milestone 1
 │   └── draft-laporan-milestone5.md     # Draf laporan Milestone 5 (bahan laporan tugas)
 ├── src/
-│   └── ecommerce_cs_ai_agent/
+│   └── edudesk_ai_sekolahmart/
 │       ├── __init__.py                 # Entrypoint paket EduDesk AI
 │       ├── search.py                   # Milestone 1: Uniform Cost Search (UCS)
 │       ├── solver.py                   # Milestone 2: CSP Message Routing Solver
@@ -159,7 +159,7 @@ Database vektor (`data/chroma_db/`) dan database SQLite simulasi (`data/sekolahm
 ### 1. Membangun Basis Pengetahuan Vektor (`knowledge_base.py`)
 
 ```bash
-uv run src/ecommerce_cs_ai_agent/knowledge_base.py
+uv run src/edudesk_ai_sekolahmart/knowledge_base.py
 ```
 
 **Output:**
@@ -172,22 +172,22 @@ uv run src/ecommerce_cs_ai_agent/knowledge_base.py
 ### 2. Pencarian Semantik & Hybrid Search (`search_engine.py`)
 
 ```bash
-uv run src/ecommerce_cs_ai_agent/search_engine.py "baju seragam yang kemarin sampai kekecilan, bisa ditukar ukurannya?"
+uv run src/edudesk_ai_sekolahmart/search_engine.py "baju seragam yang kemarin sampai kekecilan, bisa ditukar ukurannya?"
 ```
 
 Kueri sinonim, typo/singkatan chat (`"brg sy rusak pas smpai, bs dikembalikan ga?"`), maupun pertanyaan luar domain (*Out-of-Domain* di bawah ambang 0.35) diproses melalui normalisasi kueri dan hybrid search (Dense Cosine 0.70 + BM25 0.30).
 
 ### 3. Eksperimen, Benchmark, & Statistik Database
 
-- Benchmark 5 Kueri Utama: `uv run src/ecommerce_cs_ai_agent/benchmark.py`
-- Benchmark Lanjutan 14 Kueri & Kalibrasi Threshold: `uv run src/ecommerce_cs_ai_agent/benchmark_lanjutan.py`
-- Eksperimen Justifikasi Ukuran Chunk (300 / 500 / 800 karakter): `uv run src/ecommerce_cs_ai_agent/eksperimen_chunk.py`
-- Rekap Statistik Korpus & Metadata ChromaDB: `uv run src/ecommerce_cs_ai_agent/laporan_db.py`
+- Benchmark 5 Kueri Utama: `uv run src/edudesk_ai_sekolahmart/benchmark.py`
+- Benchmark Lanjutan 14 Kueri & Kalibrasi Threshold: `uv run src/edudesk_ai_sekolahmart/benchmark_lanjutan.py`
+- Eksperimen Justifikasi Ukuran Chunk (300 / 500 / 800 karakter): `uv run src/edudesk_ai_sekolahmart/eksperimen_chunk.py`
+- Rekap Statistik Korpus & Metadata ChromaDB: `uv run src/edudesk_ai_sekolahmart/laporan_db.py`
 
 ### 4. Modul Milestone 1 & Milestone 2
 
-- Baseline Uniform Cost Search (`search.py`): `uv run src/ecommerce_cs_ai_agent/search.py`
-- CSP Message Routing Solver (`solver.py`): `uv run src/ecommerce_cs_ai_agent/solver.py`
+- Baseline Uniform Cost Search (`search.py`): `uv run src/edudesk_ai_sekolahmart/search.py`
+- CSP Message Routing Solver (`solver.py`): `uv run src/edudesk_ai_sekolahmart/solver.py`
 
 ---
 
@@ -195,10 +195,10 @@ Kueri sinonim, typo/singkatan chat (`"brg sy rusak pas smpai, bs dikembalikan ga
 
 ```bash
 # (opsional) reset data simulasi SQLite: 25 pesanan, 42 SKU, tanggal relatif terhadap hari ini
-uv run python -m ecommerce_cs_ai_agent.init_db
+uv run python -m edudesk_ai_sekolahmart.init_db
 
 # Agen via terminal (menampilkan jejak [Thought] -> [Action (MCP/RAG)] -> [Observation] -> [Final Answer])
-uv run python -m ecommerce_cs_ai_agent.agent_core
+uv run python -m edudesk_ai_sekolahmart.agent_core
 ```
 
 > **Tentang data simulasi.** Data pesanan dan stok bersifat sintetis untuk keperluan pengujian dan simulasi operasional karena tidak terhubung ke sistem produksi nyata. Data mencakup seluruh skenario utama SOP (lima status pesanan, retur dalam/lewat batas 14 hari, stok habis, grosir, dan seluruh kategori produk) dengan keselarasan nama produk antara tabel `pesanan` dan `stok_produk`.
@@ -238,6 +238,8 @@ Buka `http://127.0.0.1:7860` (jika port terpakai, Gradio otomatis memilih port b
 | **Kartu Pesanan, Sitasi, & HITL** | Nota status pesanan langsung dari SQLite, chip sitasi `[Sumber: file, chunk #n]` + kartu rujukan SOP interaktif, serta **Slip Persetujuan** (*Human-in-the-Loop*) sebelum aksi pengubah data (`buat_pengajuan_retur`) dieksekusi. |
 
 > **Kuota Gemini:** paket gratis dibatasi sekitar 20 permintaan per hari per model, dan satu giliran agen dapat memakai beberapa permintaan API (tergantung jumlah langkah *tool calling* / *retry*). Jika kuota habis, tunggu reset harian atau ganti API key di `.env`.
+
+> **Model cadangan otomatis (agar respons tetap cepat):** bila `GEMINI_MODEL` sedang padat di server Gemini (galat 503/504/429) atau belum merespons dalam 15 detik, agen langsung beralih ke `GEMINI_FALLBACK_MODEL` (default `gemini-3.5-flash-lite`) dan memakainya selama 5 menit sebelum mencoba model utama lagi. Peralihan tampil sebagai langkah **Ganti Model** di jejak ReAct. Atur batas tunggu lewat `GEMINI_FIRST_RESPONSE_TIMEOUT` (detik, `0` = mati) atau kosongkan `GEMINI_FALLBACK_MODEL` untuk mematikan fitur ini.
 
 ---
 
