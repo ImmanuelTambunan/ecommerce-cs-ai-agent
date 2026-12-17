@@ -2,7 +2,7 @@
 agent_core.py - Mesin agen ReAct EduDesk AI untuk toko SekolahMart (Milestone 4).
 Menggabungkan pencarian SOP ter-grounding (cari_sop via rag_tool) dan layanan alat
 transaksi SekolahMart melalui protokol Model Context Protocol (FastMCP Client),
-menggunakan SDK google-genai (Gemini 3.5 Flash) dengan loop ReAct eksplisit.
+menggunakan SDK google-genai (Gemini 3.5 Flash-Lite, cadangan 3.1 Flash-Lite) dengan loop ReAct eksplisit.
 """
 
 import asyncio
@@ -436,8 +436,9 @@ class EduDeskAgent:
 
         - Mode stream memakai `generate_content_stream` sehingga teks jawaban dialirkan
           ke UI per potongan token (event "token") saat itu juga.
-        - Gangguan sementara (503/429/timeout) dicoba ulang otomatis selama belum ada
-          token yang terkirim (event "retry"); galat permanen langsung dilempar.
+        - Gangguan sementara (503/429/timeout) dicoba ulang otomatis (event "retry"), juga bila
+          terjadi di tengah streaming; event tersebut membawa `buang_output=True` agar UI
+          membuang teks setengah jadi. Galat permanen langsung dilempar.
         - Bila model utama sibuk, kehabisan kuota, timeout, atau belum merespons dalam
           `batas_respons_pertama` detik, agen langsung beralih ke model cadangan
           (event "retry" berjenis "ganti_model") tanpa jeda, lalu melewati model utama
@@ -472,7 +473,9 @@ class EduDeskAgent:
             except Exception as exc:
                 jenis = "lambat" if isinstance(exc, ResponsLambat) else _klasifikasi_error_api(exc)
                 cadangan = self._cadangan_untuk(model)
-                if cadangan and jenis in JENIS_ERROR_GANTI_MODEL and not sudah_ada_output:
+                # Gangguan di tengah streaming (sebagian jawaban sudah terkirim) tetap dicoba ulang:
+                # event "retry" membawa buang_output=True agar UI membuang teks setengah jadi.
+                if cadangan and jenis in JENIS_ERROR_GANTI_MODEL:
                     _MODEL_BERMASALAH[model] = time.monotonic() + JEDA_PEMULIHAN_MODEL_DETIK
                     if self.verbose:
                         print(f"[Retry #{langkah}] Model {model} {jenis}; beralih ke {cadangan}.")
@@ -480,6 +483,7 @@ class EduDeskAgent:
                         "tipe": "retry", "step": langkah, "percobaan": percobaan,
                         "jenis": "ganti_model", "alasan": jenis, "dari": model, "ke": cadangan,
                         "kode": getattr(exc, "code", None) or jenis, "jeda": 0,
+                        "buang_output": sudah_ada_output,
                     }
                     continue
                 if pakai_stream and jenis == "lainnya" and not sudah_ada_output:
@@ -494,7 +498,6 @@ class EduDeskAgent:
                 bisa_diulang = (
                     jenis in JENIS_ERROR_BISA_DIULANG
                     and percobaan <= len(self.retry_delays)
-                    and not sudah_ada_output
                 )
                 if bisa_diulang:
                     jeda = self.retry_delays[percobaan - 1]
@@ -506,6 +509,7 @@ class EduDeskAgent:
                     yield {
                         "tipe": "retry", "step": langkah, "percobaan": percobaan,
                         "jenis": jenis, "kode": getattr(exc, "code", None), "jeda": jeda,
+                        "buang_output": sudah_ada_output,
                     }
                     time.sleep(jeda)
                     continue

@@ -54,6 +54,19 @@ def test_cek_stok_produk_tersedia():
     assert hasil["data"][0]["jumlah_stok"] >= 0
 
 
+def test_cek_stok_cocok_per_kata_tanpa_nama_lengkap():
+    # Pelanggan mengetik "Kemeja SD", nama di database "Kemeja Seragam SD Putih"
+    hasil = cek_stok("kemeja SD", "xl")
+    assert hasil["sukses"] is True
+    assert [r["nama_produk"] for r in hasil["data"]] == ["Kemeja Seragam SD Putih"]
+    assert hasil["data"][0]["ukuran"] == "XL"
+
+    # Urutan kata bebas, dan kata yang tidak ada tetap menghasilkan "tidak ditemukan"
+    assert cek_stok("SD kemeja putih", "XL")["sukses"] is True
+    assert cek_stok("kemeja SD hijau", "XL")["sukses"] is False
+    assert cek_stok("!!!", "XL")["sukses"] is False
+
+
 def test_buat_pengajuan_retur_valid():
     hasil = buat_pengajuan_retur("SM-1002", "Salah ukuran seragam", "XL")
     assert hasil["sukses"] is True

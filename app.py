@@ -2034,6 +2034,10 @@ def stream_chat(
     try:
         for ev in gen:
             tipe = ev["tipe"]
+            if tipe == "retry" and ev.get("buang_output") and idx_jawaban is not None:
+                # Gangguan di tengah streaming: buang jawaban setengah jadi, agen mengulang langkah ini
+                riwayat.pop(idx_jawaban)
+                idx_jawaban, buffer = None, ""
             if tipe == "token":
                 buffer += ev["teks"]
                 _set_jawaban(buffer)

@@ -114,15 +114,25 @@ def cek_stok(nama_produk: str, ukuran: str) -> dict:
             "error": "Nama produk tidak boleh mengandung karakter '%' atau '_'.",
         }
 
+    # Cocokkan per kata (urutan bebas) agar "Kemeja SD" tetap menemukan
+    # "Kemeja Seragam SD Putih"; pelanggan jarang mengetik nama produk lengkap.
+    kata_kunci = re.findall(r"[0-9a-z]+", produk_bersih.lower())
+    if not kata_kunci:
+        return {
+            "sukses": False,
+            "error": "Nama produk harus mengandung huruf atau angka.",
+        }
+    syarat_nama = " AND ".join("LOWER(nama_produk) LIKE ?" for _ in kata_kunci)
+
     conn = get_db_connection()
     try:
         rows = conn.execute(
-            """
+            f"""
             SELECT kode_produk, nama_produk, ukuran, jumlah_stok, harga
             FROM stok_produk
-            WHERE LOWER(nama_produk) LIKE LOWER(?) AND UPPER(ukuran) = ?
+            WHERE {syarat_nama} AND UPPER(ukuran) = ?
             """,
-            (f"%{produk_bersih}%", ukuran_bersih),
+            (*(f"%{kata}%" for kata in kata_kunci), ukuran_bersih),
         ).fetchall()
     finally:
         conn.close()

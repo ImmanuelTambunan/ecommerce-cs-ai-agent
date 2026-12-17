@@ -540,3 +540,35 @@ def test_ringkasan_tidak_memuat_kartu_rujukan():
     ]
     ringkasan = app.buat_ringkasan_percakapan("Uji", riwayat, None)
     assert "Maks 14 hari." in ringkasan and "Rujukan SOP" not in ringkasan
+
+
+def _stream_putus_di_tengah(teks_awal, galat):
+    """Potongan stream: sebagian jawaban terkirim, lalu server memutus dengan galat."""
+    yield _potongan(_teks(teks_awal))
+    raise galat
+
+
+def test_gangguan_di_tengah_stream_dicoba_ulang_dan_teks_setengah_dibuang():
+    sibuk = genai_errors.ServerError(503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}})
+    agen, models = _agen([
+        _stream_putus_di_tengah("Jawaban setengah ", sibuk),
+        [_potongan(_teks("Jawaban utuh."))],
+    ])
+
+    events = list(agen.ask_stream("Halo"))
+
+    assert models.panggilan == 2
+    retry = next(e for e in events if e["tipe"] == "retry")
+    assert retry["buang_output"] is True
+    assert events[-1] == {"tipe": "final", "teks": "Jawaban utuh."}
+    assert [k.role for k in agen.history] == ["user", "model"]
+
+    # Dashboard: teks setengah jadi tidak tertinggal di obrolan
+    agen2, _ = _agen([
+        _stream_putus_di_tengah("Jawaban setengah ", sibuk),
+        [_potongan(_teks("Jawaban utuh."))],
+    ])
+    riwayat, *_ = _jalankan(app.stream_chat("Halo", [], agen2))
+    isi = " ".join(str(m["content"]) for m in riwayat)
+    assert "Jawaban setengah" not in isi
+    assert riwayat[-1]["content"] == "Jawaban utuh."
