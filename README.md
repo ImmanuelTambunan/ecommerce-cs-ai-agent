@@ -236,6 +236,7 @@ Buka `http://127.0.0.1:7860` (jika port terpakai, Gradio otomatis memilih port b
 | **Sidebar** | Tab **Obrolan** (Percakapan Baru, rename room, riwayat percakapan multi-turn), tab **SOP** (14 dokumen knowledge base), tab **Alat** (4 alat `cari_sop`, `cek_status_pesanan`, `cek_stok`, `buat_pengajuan_retur`), serta kotak **Infrastruktur Agen**. |
 | **Mode Pelanggan & Mode Demo** | Mode Pelanggan menampilkan antarmuka chat yang ringkas; Mode Demo membuka jalur routing CSP/UCS, jejak penalaran ReAct, dan panel transparansi (dokumen rujukan, status alat MCP/RAG, serta JSON mentah `agent.last_trace`). |
 | **Streaming, Edit, & Ringkasan** | Jawaban *streaming* token, penyuntingan & pengiriman ulang pesan terakhir pengguna, tombol **Hentikan**, umpan balik 👍/👎 (`data/umpan_balik.jsonl`), dan ringkasan percakapan siap salin. |
+| **Mode Gelap & Terang** | Tombol bulan/matahari di kanan atas mengganti tema; pilihan disimpan di browser sehingga tetap berlaku saat aplikasi dibuka lagi. |
 | **Kartu Pesanan, Sitasi, & HITL** | Nota status pesanan langsung dari SQLite, chip sitasi `[Sumber: file, chunk #n]` + kartu rujukan SOP interaktif, serta **Slip Persetujuan** (*Human-in-the-Loop*) sebelum aksi pengubah data (`buat_pengajuan_retur`) dieksekusi. |
 
 > **Kuota Gemini:** paket gratis dibatasi sekitar 20 permintaan per hari per model, dan satu giliran agen dapat memakai beberapa permintaan API (tergantung jumlah langkah *tool calling* / *retry*). Jika kuota habis, tunggu reset harian atau ganti API key di `.env`.

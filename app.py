@@ -12,6 +12,7 @@ Jalankan:  python app.py   (lalu buka http://127.0.0.1:7860)
 
 from __future__ import annotations
 
+import colorsys
 import html
 import json
 import os
@@ -129,6 +130,11 @@ JS_AWAL = """
         return;
     }
     document.body.classList.add("mode-pelanggan");
+    let gelap = false;
+    try { gelap = localStorage.getItem("edudesk-tema") === "gelap"; } catch (e) {}
+    document.body.classList.toggle("dark", gelap);
+    const tombolTema = document.querySelector("#tema-btn");
+    if (tombolTema) tombolTema.setAttribute("aria-pressed", String(gelap));
 }
 """
 
@@ -241,6 +247,23 @@ _IKON_GEMBOK = (
 )
 
 _EKSPRESI = ["siaga", "menyimak", "berpikir", "mencari", "menulis", "senang", "menolak", "menunggu"]
+
+# Tombol mode gelap/terang. Tema dipasang lewat kelas `dark` pada <body> (dipakai juga
+# oleh tema bawaan Gradio) dan disimpan di localStorage agar tetap sama saat dibuka lagi.
+TOMBOL_TEMA = (
+    '<button type="button" id="tema-btn" class="ikon-btn tema-btn" aria-pressed="false" '
+    'aria-label="Mode gelap" title="Ganti mode gelap / terang" '
+    "onclick=\"const g = document.body.classList.toggle('dark'); "
+    "try { localStorage.setItem('edudesk-tema', g ? 'gelap' : 'terang'); } catch (e) {} "
+    "this.setAttribute('aria-pressed', String(g));\">"
+    '<svg class="ikon-bulan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+    '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>'
+    '<svg class="ikon-matahari" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
+    '<path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/>'
+    "</svg></button>"
+)
 
 CSS = f"""
 :root {{
@@ -585,6 +608,10 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
     color: #fff !important;
     border-color: var(--maroon) !important;
 }}
+.tema-btn {{ width: 34px; display: grid; place-items: center; cursor: pointer; }}
+.tema-btn svg {{ width: 17px; height: 17px; }}
+.tema-btn .ikon-matahari {{ display: none; }}
+.tema-btn:focus-visible {{ outline: 2px solid var(--maroon); outline-offset: 2px; }}
 #topbar > *:not(button) {{ flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }}
 #topbar > .block:has(.judul-sesi) {{ flex: 1 1 auto !important; overflow: hidden; }}
 #mode {{ flex: none !important; }}
@@ -1499,6 +1526,12 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 #edit-bar::before {{ background: var(--bersih-isi); color: var(--redup); }}
 .sesi-info, .sesi-info p {{ font-size: .72rem !important; color: #a59ca2 !important; }}
 
+/* Teks sedikit lebih tebal agar mudah dibaca */
+.gradio-container {{ font-weight: 500; }}
+#chatbot .message-content, #chatbot .prose, #chatbot .md {{ font-weight: 500 !important; }}
+#chatbot .prose strong, #chatbot .prose b, #chatbot .md strong, #chatbot .md b {{ font-weight: 700 !important; }}
+.gradio-container textarea, .gradio-container input {{ font-weight: 500 !important; }}
+
 /* Fokus keyboard tetap terlihat jelas */
 #chatbot button:focus-visible, .chip-btn:focus-visible, #edit-open-btn:focus-visible,
 #send-btn:focus-visible, #stop-btn:focus-visible {{ outline: 2px solid var(--maroon) !important; outline-offset: 2px; }}
@@ -1544,6 +1577,225 @@ code, kbd, pre, .mono {{ font-family: var(--font-mono) !important; }}
 """ + "\n" + "\n".join(
     f'.maskot[data-ekspresi="{e}"] .w-{e} {{ display: inline; }}' for e in _EKSPRESI
 )
+
+
+# ---------------------------------------------------------------------------
+# Mode gelap
+# ---------------------------------------------------------------------------
+# Warna yang memakai variabel cukup diganti nilainya di `.dark` (CSS_GELAP).
+# Warna yang ditulis langsung di CSS di atas diterjemahkan otomatis oleh
+# _css_mode_gelap(): latar terang menjadi gelap, garis terang menjadi redup,
+# teks gelap menjadi terang, dengan rona aslinya tetap dipertahankan. Warna
+# tegas (maroon tombol, emas, teks putih di tombol) dibiarkan.
+#
+# Setiap aturan gelap hanya berisi satu selektor: Gradio menyalin CSS kustom
+# dengan awalan `.gradio-container ... .contain` dan hanya membuang `.dark`
+# pertama dari daftar selektor, sehingga `.dark a, .dark b` tidak akan cocok.
+
+_HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+_BAYANGAN_MAROON = re.compile(r"rgba\(\s*71,\s*7,\s*27,\s*([.\d]+)\s*\)")
+_PERAN_PROPERTI = {
+    "background": "latar",
+    "background-color": "latar",
+    "background-image": "latar",
+    "color": "teks",
+    "caret-color": "teks",
+    "-webkit-text-fill-color": "teks",
+    "box-shadow": "bayangan",
+}
+MAROON_LATAR_GELAP = "#5a1028"  # pengganti var(--maroon-tua) bila dipakai sebagai latar/garis
+MAROON_TEKS_GELAP = "#ef93b0"  # pengganti var(--maroon) bila dipakai sebagai warna teks
+
+
+def _pisah_atas(teks: str, pemisah: str) -> list[str]:
+    """Memecah teks pada `pemisah` yang tidak berada di dalam (), [] atau tanda kutip."""
+    bagian, kedalaman, kutip, awal = [], 0, "", 0
+    for i, c in enumerate(teks):
+        if kutip:
+            kutip = "" if c == kutip else kutip
+        elif c in "\"'":
+            kutip = c
+        elif c in "([":
+            kedalaman += 1
+        elif c in ")]":
+            kedalaman -= 1
+        elif c == pemisah and kedalaman == 0:
+            bagian.append(teks[awal:i])
+            awal = i + 1
+    bagian.append(teks[awal:])
+    return [b.strip() for b in bagian if b.strip()]
+
+
+def _blok_css(css: str):
+    """Menghasilkan (prelude, isi) untuk setiap blok tingkat atas dalam CSS."""
+    i = 0
+    while (buka := css.find("{", i)) >= 0:
+        kedalaman, j = 1, buka + 1
+        while kedalaman:
+            kedalaman += {"{": 1, "}": -1}.get(css[j], 0)
+            j += 1
+        yield css[i:buka].strip(), css[buka + 1 : j - 1]
+        i = j
+
+
+def _warna_gelap(hex_warna: str, peran: str) -> str:
+    kode = hex_warna[1:]
+    if len(kode) == 3:
+        kode = "".join(c * 2 for c in kode)
+    h, l, s = colorsys.rgb_to_hls(*(int(kode[k : k + 2], 16) / 255 for k in (0, 2, 4)))
+    if peran == "teks":
+        if l >= 0.55:
+            return hex_warna
+        l, s = 0.9 - l * 0.35, min(s, 0.6)
+    else:
+        if l < 0.6:
+            return hex_warna
+        if s < 0.15:
+            h, s = 335 / 360, 0.13
+        else:
+            s = min(0.45, s * 0.5)
+        l = 0.105 + (1 - l) * 0.5 if peran == "latar" else 0.24 + (1 - l) * 0.35
+    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    return "#{:02x}{:02x}{:02x}".format(round(r * 255), round(g * 255), round(b * 255))
+
+
+def _nilai_gelap(nilai: str, peran: str) -> str:
+    if peran == "teks":
+        nilai = nilai.replace("var(--maroon)", MAROON_TEKS_GELAP)
+    else:
+        nilai = nilai.replace("var(--maroon-tua)", MAROON_LATAR_GELAP)
+    if peran == "bayangan":
+        nilai = _BAYANGAN_MAROON.sub(lambda m: f"rgba(0, 0, 0, {min(0.6, float(m.group(1)) * 3):.2f})", nilai)
+        peran = "garis"
+    return _HEX.sub(lambda m: _warna_gelap(m.group(0), peran), nilai)
+
+
+def _selektor_gelap(selektor: str) -> str | None:
+    if ".dark" in selektor or selektor.startswith((":root", "html")):
+        return None
+    if selektor.startswith("body"):
+        return "body.dark" + selektor[4:]
+    return ".dark " + selektor
+
+
+_SISI_BORDER = ("border-top", "border-right", "border-bottom", "border-left")
+
+
+def _peran_properti(properti: str) -> str | None:
+    if properti in _PERAN_PROPERTI:
+        return _PERAN_PROPERTI[properti]
+    return "garis" if properti.startswith(("border", "outline")) else None
+
+
+def _deklarasi_efektif(css: str) -> dict[tuple[str, str], dict[str, tuple[str, bool]]]:
+    """Nilai warna yang benar-benar berlaku per (media, selektor) di mode terang.
+
+    Aturan yang ditulis belakangan menimpa yang lebih awal (kecuali yang lama
+    !important), dan shorthand `border`/`background` menghapus longhand sebelumnya,
+    sama seperti cara browser menerapkan CSS dengan spesifisitas yang sama.
+    """
+    efektif: dict[tuple[str, str], dict[str, tuple[str, bool]]] = {}
+
+    def kumpulkan(teks: str, media: str) -> None:
+        for prelude, isi in _blok_css(teks):
+            if prelude.startswith("@media"):
+                kumpulkan(isi, prelude)
+                continue
+            if prelude.startswith("@"):
+                continue
+            for baris in _pisah_atas(isi, ";"):
+                properti, _, nilai = baris.partition(":")
+                properti = properti.strip().lower()
+                if not _peran_properti(properti):
+                    continue
+                penting = "!important" in nilai
+                nilai = nilai.replace("!important", "").strip()
+                for selektor in _pisah_atas(prelude, ","):
+                    props = efektif.setdefault((media, selektor), {})
+                    lama = props.get(properti)
+                    if lama and lama[1] and not penting:
+                        continue
+                    if properti in ("border", "background") or properti in _SISI_BORDER:
+                        for p in [p for p in props if p.startswith(properti + "-") and (penting or not props[p][1])]:
+                            del props[p]
+                    props.pop(properti, None)
+                    props[properti] = (nilai, penting)
+
+    kumpulkan(re.sub(r"/\*.*?\*/", "", css, flags=re.S), "")
+    return efektif
+
+
+_KEADAAN = (":hover", ":focus", ":active", ":checked", "aria-selected", ".selected")
+
+
+def _css_mode_gelap(css: str) -> str:
+    """Membuat aturan `.dark` untuk setiap warna terang yang ditulis langsung di CSS."""
+    hasil = []
+    for (media, selektor), props in _deklarasi_efektif(css).items():
+        gelap = _selektor_gelap(selektor)
+        if not gelap:
+            continue
+        # Aturan keadaan (hover, fokus, terpilih) selalu ditulis ulang, karena
+        # aturan gelap untuk elemen dasarnya punya spesifisitas yang sama dan
+        # muncul belakangan sehingga akan menimpa efek hover tersebut.
+        keadaan = any(k in selektor for k in _KEADAAN)
+        umum, sisi, border_berubah = [], [], False
+        for properti, (nilai, _) in props.items():
+            baru = _nilai_gelap(nilai, _peran_properti(properti))
+            if properti.startswith(_SISI_BORDER):
+                sisi.append((properti, nilai, baru))
+            elif baru != nilai or keadaan:
+                umum.append(f"{properti}: {baru} !important;")
+                border_berubah |= baru != nilai and properti in ("border", "border-color")
+        # Garis per sisi (mis. aksen kiri maroon) ditulis ulang setelah `border`
+        # agar tidak ikut tertimpa warna garis gelap.
+        umum += [f"{p}: {baru} !important;" for p, nilai, baru in sisi if baru != nilai or border_berubah or keadaan]
+        if umum:
+            aturan = f"{gelap} {{ {' '.join(umum)} }}"
+            hasil.append(f"{media} {{ {aturan} }}" if media else aturan)
+    return "\n".join(hasil)
+
+
+CSS_GELAP = """
+.dark {
+    color-scheme: dark;
+    --latar: #141013;
+    --kartu: #1d171a;
+    --kertas: #231b1f;
+    --garis: #3a2e33;
+    --teks: #f0e7ea;
+    --redup: #b9a9b0;
+    --maroon: #8c1a3c;
+    --maroon-terang: #a8264f;
+    --maroon-muda: #3a1d28;
+    --maroon-tua: #f3c5d3;
+    --emas: #d9a441;
+    --hijau: #4fbf94;
+    --bayangan: 0 2px 6px rgba(0, 0, 0, .3), 0 8px 20px rgba(0, 0, 0, .35);
+    --bayangan-kuat: 0 6px 18px rgba(0, 0, 0, .45);
+    --bersih-garis: #33292e;
+    --bersih-isi: #272024;
+    --bersih-redup: #a3969c;
+    --bersih-pil: #6e1532;
+    --body-background-fill: var(--latar);
+    --background-fill-primary: var(--kartu);
+    --background-fill-secondary: var(--kertas);
+    --block-background-fill: var(--kartu);
+    --input-background-fill: var(--kartu);
+    --border-color-primary: var(--garis);
+    --body-text-color: var(--teks);
+    --body-text-color-subdued: var(--redup);
+}
+.dark .tema-btn .ikon-bulan { display: none; }
+.dark .tema-btn .ikon-matahari { display: block; }
+.dark .graf-mini .tepi { stroke: #4a3a41; }
+.dark .graf-mini .simpul circle { fill: var(--kartu); stroke: #5e4a53; }
+.dark .graf-mini .simpul.aktif circle { fill: var(--maroon); stroke: #5a1028; }
+.dark .graf-mini .bobot { fill: #a3969c; }
+.dark .maskot .tanya { fill: #ef93b0; }
+"""
+
+CSS = CSS + "\n" + _css_mode_gelap(CSS) + "\n" + CSS_GELAP
 
 
 def siapkan_sistem() -> dict[str, tuple[bool, str]]:
@@ -2768,6 +3020,7 @@ def build_app(status: dict[str, tuple[bool, str]] | None = None) -> gr.Blocks:
                         elem_id="mode", scale=0,
                     )
                     gr.HTML(f'<span class="model-pill">{_IKON_GEMBOK}{html.escape(str(model_awal))}</span>', scale=0)
+                    gr.HTML(TOMBOL_TEMA, scale=0)
                     panel_btn = gr.Button("◨", elem_classes=["ikon-btn"], scale=0, min_width=34, visible=False)
                 banner = banner_musiman()
                 if banner:
